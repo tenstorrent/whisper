@@ -658,6 +658,10 @@ namespace WdRiscv
     /// an unmapped attribute if the given address is out of memory range.
     Pma getPma(uint64_t addr) const
     {
+      // PMA_address_match: a physical address at or above 2^PA_WIDTH never matches an entry.
+      if (beyondPhysAddrWidth(addr))
+        return addr >= memSize_ ? noAccessPma_ : defaultPma_;
+
       // Fast path: a recently matched region usually covers this access.
       PmaCache& cache = pmaCache();
       if (not cache.overlap_)
@@ -706,6 +710,10 @@ namespace WdRiscv
     Pma accessPma(uint64_t addr) const
     {
 #ifndef FAST_SLOPPY
+      // PMA_address_match: a physical address at or above 2^PA_WIDTH never matches an entry.
+      if (beyondPhysAddrWidth(addr))
+        return addr >= memSize_ ? noAccessPma_ : defaultPma_;
+
       // Fast path: a recently matched region usually covers this access. When
       // PMA tracing is on we still emit the same trace record on a cache hit.
       PmaCache& cache = pmaCache();
@@ -1351,6 +1359,12 @@ namespace WdRiscv
       if (r.addrMask_ != ~uint64_t(0))
         return (addr & r.addrMask_) == (r.firstAddr_ & r.addrMask_);
       return addr >= r.firstAddr_ and addr <= r.lastAddr_;
+    }
+
+    /// True if the physical address has bits at or above the physical address width.
+    bool beyondPhysAddrWidth(uint64_t addr) const
+    {
+      return paWidth_ < 64 and (addr >> paWidth_) != 0;
     }
 
     /// Insert a matched region (at index ix in regions_) into the per-thread
