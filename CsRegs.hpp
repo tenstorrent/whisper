@@ -2155,6 +2155,10 @@ namespace WdRiscv
     /// bot MVIEN and MIDELEG are zero.
     void updateHidelegMasks();
 
+    /// Make MHPMEVENT.VSINH/VUINH (MHPMEVENTH in RV32) read-only zero when the
+    /// hypervisor is disabled, and restore their masks when it is re-enabled.
+    void updateMhpmeventHyperInhMasks(bool flag);
+
     /// Adjust the value of TIME/TIMEH by adding the time delta in
     /// virtual mode.
     URV adjustTimeValue(CsrNumber csrn, URV value, bool virtMode) const;
@@ -3290,6 +3294,11 @@ namespace WdRiscv
     bool hyperEnabled_ = false;   // Hypervisor
     bool sstcEnabled_ = false;    // Supervisor time compare
     bool cofEnabled_ = false;     // Counter overflow
+
+    // VSINH/VUINH bits removed from the MHPMEVENT write/poke masks while the
+    // hypervisor is disabled; the stored field values are retained.
+    std::array<URV, 29> mhpmeventHyperInhWriteMask_{};
+    std::array<URV, 29> mhpmeventHyperInhPokeMask_{};
     bool stateenOn_ = false;      // Mstateen extension.
     bool sdtrigOn_ = false;       // Stdtrig (debug triggers) extension.
     bool mscontextOn_ = false;    // mscontext alias of scontext (debug spec 5.7.10).
