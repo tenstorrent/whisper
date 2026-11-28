@@ -7539,6 +7539,7 @@ namespace WdRiscv
     // Fast-path state for processTimerInterrupt (called every instruction); see there.
     uint64_t nextTimerDeadline_ = 0;   // time_ at/after which a timer MIP bit may flip.
     bool timerStateStale_ = true;      // A timer input changed; force a full re-eval.
+    uint64_t lastTimerEvalTime_ = 0;   // time_ at the last full timer evaluation.
     uint64_t exceptionCount_ = 0;
     uint64_t interruptCount_ = 0;   // Including non-maskable interrupts.
     uint64_t nmiCount_ = 0;
