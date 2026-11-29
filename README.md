@@ -845,9 +845,14 @@ as is.
 When true, causes reservations to be canceled on traps. Default is false.
 
 ### debug_park_loop
-Defines the address of the entry point of the debug mode park
-look. Whisper will jump to this address upon entering debug mode if
-this address is not an all ones bit pattern. Default: all ones bit pattern.
+Defines the address of the entry point of the debug mode park loop (also know as the debug
+mode program buffer). Whisper will jump to this address upon entering debug mode if this
+address is not an all ones bit pattern. If not all ones, the specified address must be a
+multiple of 4. Default: all ones bit pattern.
+
+### debug_park_loop_bytes
+Defines the size of the debug park loop program in bytes.  The size must be a multiple of
+4 between 0 and 64.  Default is 64.
 
 ### debug_trap_address
 Defines the address of the debug mode exception handler.  Whisper will

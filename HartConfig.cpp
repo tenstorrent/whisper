@@ -3149,11 +3149,39 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
   tag = "debug_park_loop";
   if (config_ -> contains(tag))
     {
-      URV dep = 0;
-      if (not getJsonUnsigned(tag, config_ -> at(tag), dep))
+      URV dpl = 0;
+      if (not getJsonUnsigned(tag, config_ -> at(tag), dpl))
         errors++;
       else
-        hart.setDebugParkLoop(dep);
+        {
+          if (dpl != ~URV(0) and (dpl % 4) != 0)
+            {
+              cerr << "Error: Invalid debug park loop value (" << config_ -> at(tag)
+                   << ") -- must be a multiple of 4\n";
+              errors++;
+            }
+          else
+            hart.setDebugParkLoop(dpl);
+        }
+    }
+
+  tag = "debug_park_loop_bytes";
+  if (config_ -> contains(tag))
+    {
+      URV dplb = 0;
+      if (not getJsonUnsigned(tag, config_ -> at(tag), dplb))
+        errors++;
+      else
+        {
+          if ((dplb % 4) != 0 or dplb > 16)
+            {
+              cerr << "Error: Invalid debug_park_loop_bytes value (" << config_ -> at(tag)
+                   << ") -- must be a multiple of 4 between 0 and 64 inclusive\n";
+              errors++;
+            }
+          else
+            hart.setDebugParkLoopBytes(dplb);
+        }
     }
 
   tag = "debug_trap_address";

@@ -2933,6 +2933,10 @@ namespace WdRiscv
     void setDebugParkLoop(URV addr)
     { debugParkLoop_ = addr; }
 
+    /// Configure the size of the debug park loop program buffer. See setDebygParkLoop.
+    void setDebugParkLoopBytes(URV bytes)
+    { debugParkLoopBytes_ = bytes; }
+
     /// Return true if the hart is in the debug park loop (DPL): debug park loop is
     /// defined and an EBREAK exception was seen. We leave DPL when ebreak instruction is
     /// executed.
@@ -7629,6 +7633,7 @@ namespace WdRiscv
     bool ebreakInstDebug_ = false;   // True if debug mode entered from ebreak.
     URV debugParkLoop_ = ~URV(0);    // Jump to this address on entering debug mode.
     URV debugTrapAddr_ = ~URV(0);    // Jump to this address on exception in debug mode.
+    URV debugParkLoopBytes_ = 16;    // Size of the debug park loop (program buffer).
     bool debugModeXretIllegal_ = false;
     bool enteredDebugMode_ = false;  // True if entered debug mode because of trigger or ebreak.
     bool lastDm_ = false;            // True if in debug-mode before current inst
