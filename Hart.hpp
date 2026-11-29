@@ -2943,6 +2943,14 @@ namespace WdRiscv
     bool inDebugParkLoop() const
     { return inDebugParkLoop_; }
 
+    /// Return true if given physical address is in the debug park loop address range.
+    /// Return false if no debug park loop is defined in this hart.
+    bool isAddrInDebugParkLoop(uint64_t pa) const
+    {
+      return (hasDebugParkLoop() and pa >= debugParkLoop_ and
+              pa < (debugParkLoop_ + debugParkLoopBytes_));
+    }
+
     /// Configure this hart to set its program counter to the given
     /// addr on encountering a trap (except breakpoint) during debug
     /// mode. If addr bits are all set, then the PC is not changed on
@@ -7633,7 +7641,7 @@ namespace WdRiscv
     bool ebreakInstDebug_ = false;   // True if debug mode entered from ebreak.
     URV debugParkLoop_ = ~URV(0);    // Jump to this address on entering debug mode.
     URV debugTrapAddr_ = ~URV(0);    // Jump to this address on exception in debug mode.
-    URV debugParkLoopBytes_ = 16;    // Size of the debug park loop (program buffer).
+    URV debugParkLoopBytes_ = 64;    // Size of the debug park loop (program buffer).
     bool debugModeXretIllegal_ = false;
     bool enteredDebugMode_ = false;  // True if entered debug mode because of trigger or ebreak.
     bool lastDm_ = false;            // True if in debug-mode before current inst

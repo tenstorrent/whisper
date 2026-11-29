@@ -3173,7 +3173,7 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
         errors++;
       else
         {
-          if ((dplb % 4) != 0 or dplb > 16)
+          if ((dplb % 4) != 0 or dplb > 64)
             {
               cerr << "Error: Invalid debug_park_loop_bytes value (" << config_ -> at(tag)
                    << ") -- must be a multiple of 4 between 0 and 64 inclusive\n";

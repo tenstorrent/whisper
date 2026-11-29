@@ -3327,7 +3327,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa, 2).isExec())
-    if (not inDebugParkLoop() or pa > debugParkLoop_ + debugParkLoopBytes_ - 2)
+    if (not inDebugParkLoop() or not isAddrInDebugParkLoop(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   if (steeEnabled_)
@@ -3347,7 +3347,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   // Check PMA and trap on missing exec permission unless in debug mode program buffer.
   auto pma = pmaMgr_.accessPma(pa);
   if (not pma.isExec())
-    if (not inDebugParkLoop() or pa > debugParkLoop_ + debugParkLoopBytes_ - 2)
+    if (not inDebugParkLoop() or not isAddrInDebugParkLoop(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   bool wordAligned = (pa & 3) == 0;
@@ -3414,7 +3414,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa2, 2).isExec())
-    if (not inDebugParkLoop() or pa2 > debugParkLoop_ + debugParkLoopBytes_ - 2)
+    if (not inDebugParkLoop() or not isAddrInDebugParkLoop(pa2))
       {
         va += 2; // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
@@ -3439,7 +3439,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   auto pma2 = pmaMgr_.accessPma(pa2);
   if (not pma2.isExec())
-    if (not inDebugParkLoop() or pa2 > debugParkLoop_ + debugParkLoopBytes_ - 2)
+    if (not inDebugParkLoop() or not isAddrInDebugParkLoop(pa2))
       {
         va += 2;  // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
