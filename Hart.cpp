@@ -3140,6 +3140,7 @@ Hart<URV>::processClintWrite(uint64_t addr, unsigned stSize, URV& storeVal)
         else
           return; // Misaligned 8-byte write
       }
+      markTimerStale();  // mtime store may lower time_ below a comparator.
     }
   else if (addr >= aclintMtimeCmpStart_ and addr < aclintMtimeCmpEnd_)
     {
@@ -7910,8 +7911,13 @@ Hart<URV>::processTimerInterrupt()
   // Fast path: before the next threshold and with no timer input changed, no MIP timer
   // bit can flip, so the recompute below is a no-op; skip it. The VS-timer is excluded
   // from the deadline (wraparound safety), so disable the fast path when it is active.
-  if (not timerStateStale_ and not vstimecmpActive_ and time_ < nextTimerDeadline_)
+  // Time going backwards (mtime store or wraparound) can drop a pending timer bit, and the
+  // deadline only tracks future thresholds, so take the slow path in that case.
+  uint64_t timeNow = time_;
+  if (not timerStateStale_ and not vstimecmpActive_ and timeNow >= lastTimerEvalTime_ and
+      timeNow < nextTimerDeadline_)
     return;
+  lastTimerEvalTime_ = timeNow;
 
   URV mipVal = csRegs_.overrideWithMvip(csRegs_.peekMipRaw());
   URV prev = mipVal;

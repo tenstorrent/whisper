@@ -100,11 +100,18 @@ Hart<URV>::amoLoad([[maybe_unused]] const DecodedInst* di, uint64_t virtAddr,
 
   if (cause == ExceptionCause::NONE)
     {
-      Pma pma = pmaMgr_.accessPma(pa);
-      // Check for non-cacheable pbmt
-      pma = overridePmaWithPbmt(pma, virtMem_.lastEffectivePbmt());
-      if (not pma.hasAttrib(attrib))
+      // IMSIC and APLIC support only naturally aligned 32-bit simple reads and writes (AIA
+      // spec): an AMO to them is reported as an access fault and must not be performed.
+      if (isImsicAddr(pa) or isAplicAddr(pa))
 	cause = ExceptionCause::STORE_ACC_FAULT;
+      else
+        {
+          Pma pma = pmaMgr_.accessPma(pa);
+          // Check for non-cacheable pbmt
+          pma = overridePmaWithPbmt(pma, virtMem_.lastEffectivePbmt());
+          if (not pma.hasAttrib(attrib))
+            cause = ExceptionCause::STORE_ACC_FAULT;
+        }
     }
 
   if (cause != ExceptionCause::NONE)
