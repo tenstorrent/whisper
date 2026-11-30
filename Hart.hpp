@@ -3164,6 +3164,16 @@ namespace WdRiscv
     void configVectorFpUnorderedSumCanonical(ElementWidth ew, bool flag)
     { vecRegs_.configVectorFpUnorderedSumCanonical(ew, flag); }
 
+    /// If flag is true, vfredusum/vfwredusum with vl > 0 and no active element
+    /// return vs1[0] unchanged and raise no flags.
+    void configVectorFpUnorderedSumNoActivePassthrough(ElementWidth ew, bool flag)
+    { vecRegs_.configVectorFpUnorderedSumNoActivePassthrough(ew, flag); }
+
+    /// If flag is true, tree-mode vfredusum/vfwredusum add the elements of the
+    /// row with 64-bit chunk folding.
+    void configVectorFpUnorderedSum256bChunk64bFold(ElementWidth ew, bool flag)
+    { vecRegs_.configVectorFpUnorderedSum256bChunk64bFold(ew, flag); }
+
     /// Configure the RVBNA (bulk-normalized dot-product) partition size (n) for the given
     /// SEW. Unset (0, the default) means exactly one partition (n = vlmax).
     void configVectorDotProdPartitionSize(ElementWidth ew, unsigned n)
@@ -5011,6 +5021,15 @@ namespace WdRiscv
     template <typename ELEM_TYPE>
     void doVecFpRedSumStride(std::vector<ELEM_TYPE>& elems, unsigned numElems,
                               unsigned numResult);
+
+    /// Sum the first numElems elements (one register row) with 64-bit chunk
+    /// folding and leave the sum in elems[0]: in every 256-bit chunk the four
+    /// 64-bit pieces are added element by element, (p0 + p1) + (p2 + p3), the
+    /// elements of the resulting 64-bit piece are folded as a balanced tree of
+    /// adjacent elements, and the chunk sums are added as a balanced tree of
+    /// adjacent chunks.
+    template <typename ELEM_TYPE>
+    void doVecFpRedSum256bChunk64bFold(std::vector<ELEM_TYPE>& elems, unsigned numElems);
 
     /// Emit a trace record for the given branch instruction or trap in the
     /// branch trace file.
