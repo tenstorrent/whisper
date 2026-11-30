@@ -1348,6 +1348,13 @@
                         "$ref": "#/definitions/sew_string"
                     }
                 },
+                "fp_usum_256b_chunk_64b_fold": {
+                    "type": "array",
+                    "description": "Element widths for which tree-mode vfredusum/vfwredusum add the elements of the row with 256-bit chunk, 64-bit fold summation order.",
+                    "items": {
+                        "$ref": "#/definitions/sew_string"
+                    }
+                },
                 "dot_product_partition": {
                     "type": "object",
                     "description": "Per-SEW RVBNA (bulk-normalized dot-product) partition size/scheme for the Zvdota/Zvbdota floating-point family (Zvfqwdota8f/Zvfqwbdota8f at e8, Zvfwdota16bf/Zvfwbdota16bf at e16). Unset (default) is one partition (n = vlmax), i.e. today's behavior.",

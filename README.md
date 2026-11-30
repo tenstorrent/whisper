@@ -1022,6 +1022,9 @@ The vector configuration is an object with the following fields:
 * fp_usum_no_active_elements_passthrough: for each EEW, vfredusum/vfwredusum with no active
   element write vs1[0] unchanged to vd[0] and raise no flags, default is false.
 
+* fp_usum_256b_chunk_64b_fold: for each EEW, enables the 256-bit chunk, 64-bit fold
+  summation order of tree-mode vfredusum/vfwredusum, default is false.
+
 * dot_product_partition: for each EEW (only "e8" and "e16" have any effect, matching the
   Zvfqwdota8f/Zvfqwbdota8f and Zvfwdota16bf/Zvfwbdota16bf RVBNA floating-point dot-product
   extensions respectively), configures the RVBNA partition size ("n", a power of 2) and
