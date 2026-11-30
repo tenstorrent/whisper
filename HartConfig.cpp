@@ -1533,6 +1533,32 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
         }
     }
 
+  tag = "fp_usum_no_active_elements_passthrough";
+  if (vconf.contains(tag))
+    {
+      const auto& items = vconf.at(tag);
+      for (const auto& item : items)
+	{
+          if (not item.is_string())
+            {
+              std::cerr << "Error: Invalid value in config file item " << tag
+		   << " -- expecting string\n";
+              errors++;
+	      continue;
+            }
+
+          std::string_view sew = item.get<std::string_view>();
+          ElementWidth ew = ElementWidth::Byte;
+          if (not VecRegs::to_sew(sew, ew))
+            {
+              std::cerr << "Error: can't convert to valid SEW: " << tag << '\n';
+              errors++;
+              continue;
+            }
+          hart.configVectorFpUnorderedSumNoActivePassthrough(ew, true);
+        }
+    }
+
   tag = "dot_product_partition";
   if (vconf.contains(tag))
     {

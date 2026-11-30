@@ -1019,6 +1019,9 @@ The vector configuration is an object with the following fields:
 * fp_usum_nan_canonicalize: for each EEW, enables use of canonical NaN in
   vfredusum/vfwredusum result, default is false.
 
+* fp_usum_no_active_elements_passthrough: for each EEW, vfredusum/vfwredusum with no active
+  element write vs1[0] unchanged to vd[0] and raise no flags, default is false.
+
 * dot_product_partition: for each EEW (only "e8" and "e16" have any effect, matching the
   Zvfqwdota8f/Zvfqwbdota8f and Zvfwdota16bf/Zvfwbdota16bf RVBNA floating-point dot-product
   extensions respectively), configures the RVBNA partition size ("n", a power of 2) and

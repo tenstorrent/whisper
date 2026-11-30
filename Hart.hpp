@@ -3164,6 +3164,11 @@ namespace WdRiscv
     void configVectorFpUnorderedSumCanonical(ElementWidth ew, bool flag)
     { vecRegs_.configVectorFpUnorderedSumCanonical(ew, flag); }
 
+    /// If flag is true, vfredusum/vfwredusum with vl > 0 and no active element
+    /// return vs1[0] unchanged and raise no flags.
+    void configVectorFpUnorderedSumNoActivePassthrough(ElementWidth ew, bool flag)
+    { vecRegs_.configVectorFpUnorderedSumNoActivePassthrough(ew, flag); }
+
     /// Configure the RVBNA (bulk-normalized dot-product) partition size (n) for the given
     /// SEW. Unset (0, the default) means exactly one partition (n = vlmax).
     void configVectorDotProdPartitionSize(ElementWidth ew, unsigned n)

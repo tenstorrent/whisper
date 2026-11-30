@@ -6920,7 +6920,19 @@ Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
 
   bool anyActive = false;
 
-  if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
+  // No active element: with the pass-through configured, vd[0] gets vs2[0]
+  // (the ISA vs1[0]) unchanged, nothing is added and no flag is raised.
+  bool noActive = true;
+  for (unsigned ix = start; ix < elems; ++ix)
+    if (not masked or vecRegs_.isActive(0, ix))
+      noActive = false;
+
+  bool vs2Passthrough = noActive and
+    vecRegs_.fpUnorderedSumNoActivePassthrough_.at(__builtin_ctz(sizeof(ELEM_TYPE)));
+
+  if (vs2Passthrough)
+    vecRegs_.fpFlags_.push_back(0);
+  else if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
     {
       for (unsigned ix = start; ix < elems; ++ix)
         {
@@ -6988,7 +7000,7 @@ Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
   // is only allowed for vfredusum.vs and NOT for vfredosum.vs,
   // vfredmin.vs, and vfredmax.vs. It stands for an addition of the
   // additive identity, so a signaling NaN also raises invalid.
-  if (not anyActive and std::isnan(result) and
+  if (not anyActive and not vs2Passthrough and std::isnan(result) and
       vecRegs_.fpUnorderedSumCanonical_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
     {
       if (isSnan(result))
@@ -7348,7 +7360,19 @@ Hart<URV>::vfwredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group
 
   bool anyActive = false;
 
-  if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
+  // No active element: with the pass-through configured, vd[0] gets vs2[0]
+  // (the ISA vs1[0]) unchanged, nothing is added and no flag is raised.
+  bool noActive = true;
+  for (unsigned ix = start; ix < elems; ++ix)
+    if (not masked or vecRegs_.isActive(0, ix))
+      noActive = false;
+
+  bool vs2Passthrough = noActive and
+    vecRegs_.fpUnorderedSumNoActivePassthrough_.at(__builtin_ctz(sizeof(ELEM_TYPE2X)));
+
+  if (vs2Passthrough)
+    vecRegs_.fpFlags_.push_back(0);
+  else if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
     {
       for (unsigned ix = start; ix < elems; ++ix)
         {
@@ -7422,7 +7446,7 @@ Hart<URV>::vfwredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group
   // is only allowed for vfwredusum.vs and NOT for vfwredosum.vs. It
   // stands for an addition of the additive identity, so a signaling
   // NaN also raises invalid.
-  if (not anyActive and std::isnan(result) and
+  if (not anyActive and not vs2Passthrough and std::isnan(result) and
       vecRegs_.fpUnorderedSumCanonical_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
     {
       if (isSnan(result))
