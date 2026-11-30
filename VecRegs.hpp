@@ -981,11 +981,11 @@ namespace WdRiscv
 
     void reset();
 
-    /// Return currently configure element count (cached valye of VL).
+    /// Return currently configure element count (cached value of VL).
     uint32_t elemCount() const
     { return elems_; }
 
-    /// Set currently configure element count (cached valye of VL).
+    /// Set currently configure element count (cached value of VL).
     void elemCount(uint32_t n)
     { elems_ = n; }
 

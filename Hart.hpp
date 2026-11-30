@@ -2928,6 +2928,17 @@ namespace WdRiscv
                               InterruptCause& cause, PrivilegeMode& nextMode,
                               bool& nextVirt, bool& hvi) const;
 
+    /// Configure the debug module address range.
+    void setDebugModuleAddrRange(uint64_t start, uint64_t end)
+    {
+      dmAddrStart_ = start;
+      dmAddrEnd_ = end;
+    }
+
+    /// Return true if the given physical address is in the debug module address range.
+    bool isDebugModuleAddr(uint64_t pa) const
+    { return pa >= dmAddrStart_ and pa < dmAddrEnd_; }
+
     /// Configure this hart to set its program counter to the given addr on entering debug
     /// mode. If addr bits are all set, then the PC is not changed on entering debug mode.
     void setDebugParkLoop(URV addr)
@@ -2945,7 +2956,7 @@ namespace WdRiscv
 
     /// Return true if given physical address is in the debug park loop address range.
     /// Return false if no debug park loop is defined in this hart.
-    bool isAddrInDebugParkLoop(uint64_t pa) const
+    bool isParkLoopAddr(uint64_t pa) const
     {
       return (hasDebugParkLoop() and pa >= debugParkLoop_ and
               pa < (debugParkLoop_ + debugParkLoopBytes_));
@@ -7642,6 +7653,8 @@ namespace WdRiscv
     URV debugParkLoop_ = ~URV(0);    // Jump to this address on entering debug mode.
     URV debugTrapAddr_ = ~URV(0);    // Jump to this address on exception in debug mode.
     URV debugParkLoopBytes_ = 64;    // Size of the debug park loop (program buffer).
+    URV dmAddrStart_ = 0;            // Start of debug module address range.
+    URV dmAddrEnd_ = 0;              // End of debug module address range.
     bool debugModeXretIllegal_ = false;
     bool enteredDebugMode_ = false;  // True if entered debug mode because of trigger or ebreak.
     bool lastDm_ = false;            // True if in debug-mode before current inst

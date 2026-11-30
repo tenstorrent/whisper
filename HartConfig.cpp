@@ -3184,6 +3184,31 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
         }
     }
 
+  tag = "debug_module_address_range";
+  if (config_ -> contains(tag))
+    {
+      auto dmar = config_ -> at(tag);
+      if (not dmar.is_array())
+        {
+          cerr << "Error: Expecting an array value for config tag '" << tag << "'\n";
+          errors++;
+        }
+      else if (dmar.size() != 2)
+        {
+          cerr << "Error: Expecting an array size of 2 for config tag '" << tag << "'\n";
+          errors++;
+        }
+      else
+        {
+          uint64_t start = 0, end = 0;
+          if (getJsonUnsigned("debug_module_address_range[0]", dmar.at(0), start) and
+              getJsonUnsigned("debug_module_address_range[1]", dmar.at(1), end))
+            {
+              hart.setDebugModuleAddrRange(start, end);
+            }
+        }
+    }
+
   tag = "debug_trap_address";
   if (config_ -> contains(tag))
     {

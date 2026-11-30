@@ -851,8 +851,15 @@ address is not an all ones bit pattern. If not all ones, the specified address m
 multiple of 4. Default: all ones bit pattern.
 
 ### debug_park_loop_bytes
-Defines the size of the debug park loop program in bytes.  The size must be a multiple of
+Defines the size of the debug park loop program in bytes. The size must be a multiple of
 4 between 0 and 64.  Default is 64.
+
+### debug_module_address_range
+Defines the address range of the debug module. The value is an array of 2 addresses
+specifying the start and end address of the range respectively where the end is exclusive.
+The default is [0, 0] implying no debug module. Load/store addresses in this range
+are exepmt from PMA/PMP checking when the hart is in debug mode and is executing
+from the program buffer.
 
 ### debug_trap_address
 Defines the address of the debug mode exception handler.  Whisper will
