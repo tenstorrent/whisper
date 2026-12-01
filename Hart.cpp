@@ -586,7 +586,7 @@ Hart<URV>::processExtensions(bool verbose)
   flag = flag and isa_.isEnabled(RvExtension::H);
   enableHypervisorMode(flag);
 
-  flag = value & 1;  // MISA.A  : AMO
+  flag = value & 1;  // MISA.A  : AMO and LRSC.
   enableExtension(RvExtension::Zaamo, isa_.isEnabled(RvExtension::Zaamo));
   enableExtension(RvExtension::Zalrsc, isa_.isEnabled(RvExtension::Zalrsc));
 
