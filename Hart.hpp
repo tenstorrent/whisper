@@ -2928,16 +2928,39 @@ namespace WdRiscv
                               InterruptCause& cause, PrivilegeMode& nextMode,
                               bool& nextVirt, bool& hvi) const;
 
+    /// Configure the debug module address range.
+    void setDebugModuleAddrRange(uint64_t start, uint64_t end)
+    {
+      dmAddrStart_ = start;
+      dmAddrEnd_ = end;
+    }
+
+    /// Return true if the given physical address is in the debug module address range.
+    bool isDebugModuleAddr(uint64_t pa) const
+    { return pa >= dmAddrStart_ and pa < dmAddrEnd_; }
+
     /// Configure this hart to set its program counter to the given addr on entering debug
     /// mode. If addr bits are all set, then the PC is not changed on entering debug mode.
     void setDebugParkLoop(URV addr)
     { debugParkLoop_ = addr; }
+
+    /// Configure the size of the debug park loop program buffer. See setDebygParkLoop.
+    void setDebugParkLoopBytes(URV bytes)
+    { debugParkLoopBytes_ = bytes; }
 
     /// Return true if the hart is in the debug park loop (DPL): debug park loop is
     /// defined and an EBREAK exception was seen. We leave DPL when ebreak instruction is
     /// executed.
     bool inDebugParkLoop() const
     { return inDebugParkLoop_; }
+
+    /// Return true if given physical address is in the debug park loop address range.
+    /// Return false if no debug park loop is defined in this hart.
+    bool isParkLoopAddr(uint64_t pa) const
+    {
+      return (hasDebugParkLoop() and pa >= debugParkLoop_ and
+              pa < (debugParkLoop_ + debugParkLoopBytes_));
+    }
 
     /// Configure this hart to set its program counter to the given
     /// addr on encountering a trap (except breakpoint) during debug
@@ -3140,6 +3163,16 @@ namespace WdRiscv
     /// If flag is true, apply NaN canonicalization to vfredusum/vfwredusum result.
     void configVectorFpUnorderedSumCanonical(ElementWidth ew, bool flag)
     { vecRegs_.configVectorFpUnorderedSumCanonical(ew, flag); }
+
+    /// If flag is true, vfredusum/vfwredusum with vl > 0 and no active element
+    /// return vs1[0] unchanged and raise no flags.
+    void configVectorFpUnorderedSumNoActivePassthrough(ElementWidth ew, bool flag)
+    { vecRegs_.configVectorFpUnorderedSumNoActivePassthrough(ew, flag); }
+
+    /// If flag is true, tree-mode vfredusum/vfwredusum add the elements of the
+    /// row with 64-bit chunk folding.
+    void configVectorFpUnorderedSum256bChunk64bFold(ElementWidth ew, bool flag)
+    { vecRegs_.configVectorFpUnorderedSum256bChunk64bFold(ew, flag); }
 
     /// Configure the RVBNA (bulk-normalized dot-product) partition size (n) for the given
     /// SEW. Unset (0, the default) means exactly one partition (n = vlmax).
@@ -4988,6 +5021,15 @@ namespace WdRiscv
     template <typename ELEM_TYPE>
     void doVecFpRedSumStride(std::vector<ELEM_TYPE>& elems, unsigned numElems,
                               unsigned numResult);
+
+    /// Sum the first numElems elements (one register row) with 64-bit chunk
+    /// folding and leave the sum in elems[0]: in every 256-bit chunk the four
+    /// 64-bit pieces are added element by element, (p0 + p1) + (p2 + p3), the
+    /// elements of the resulting 64-bit piece are folded as a balanced tree of
+    /// adjacent elements, and the chunk sums are added as a balanced tree of
+    /// adjacent chunks.
+    template <typename ELEM_TYPE>
+    void doVecFpRedSum256bChunk64bFold(std::vector<ELEM_TYPE>& elems, unsigned numElems);
 
     /// Emit a trace record for the given branch instruction or trap in the
     /// branch trace file.
@@ -7629,6 +7671,9 @@ namespace WdRiscv
     bool ebreakInstDebug_ = false;   // True if debug mode entered from ebreak.
     URV debugParkLoop_ = ~URV(0);    // Jump to this address on entering debug mode.
     URV debugTrapAddr_ = ~URV(0);    // Jump to this address on exception in debug mode.
+    URV debugParkLoopBytes_ = 64;    // Size of the debug park loop (program buffer).
+    URV dmAddrStart_ = 0;            // Start of debug module address range.
+    URV dmAddrEnd_ = 0;              // End of debug module address range.
     bool debugModeXretIllegal_ = false;
     bool enteredDebugMode_ = false;  // True if entered debug mode because of trigger or ebreak.
     bool lastDm_ = false;            // True if in debug-mode before current inst

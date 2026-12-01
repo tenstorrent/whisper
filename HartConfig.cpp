@@ -1533,6 +1533,58 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
         }
     }
 
+  tag = "fp_usum_no_active_elements_passthrough";
+  if (vconf.contains(tag))
+    {
+      const auto& items = vconf.at(tag);
+      for (const auto& item : items)
+	{
+          if (not item.is_string())
+            {
+              std::cerr << "Error: Invalid value in config file item " << tag
+		   << " -- expecting string\n";
+              errors++;
+	      continue;
+            }
+
+          std::string_view sew = item.get<std::string_view>();
+          ElementWidth ew = ElementWidth::Byte;
+          if (not VecRegs::to_sew(sew, ew))
+            {
+              std::cerr << "Error: can't convert to valid SEW: " << tag << '\n';
+              errors++;
+              continue;
+            }
+          hart.configVectorFpUnorderedSumNoActivePassthrough(ew, true);
+        }
+    }
+
+  tag = "fp_usum_256b_chunk_64b_fold";
+  if (vconf.contains(tag))
+    {
+      const auto& items = vconf.at(tag);
+      for (const auto& item : items)
+	{
+          if (not item.is_string())
+            {
+              std::cerr << "Error: Invalid value in config file item " << tag
+		   << " -- expecting string\n";
+              errors++;
+	      continue;
+            }
+
+          std::string_view sew = item.get<std::string_view>();
+          ElementWidth ew = ElementWidth::Byte;
+          if (not VecRegs::to_sew(sew, ew))
+            {
+              std::cerr << "Error: can't convert to valid SEW: " << tag << '\n';
+              errors++;
+              continue;
+            }
+          hart.configVectorFpUnorderedSum256bChunk64bFold(ew, true);
+        }
+    }
+
   tag = "dot_product_partition";
   if (vconf.contains(tag))
     {
@@ -3149,11 +3201,64 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
   tag = "debug_park_loop";
   if (config_ -> contains(tag))
     {
-      URV dep = 0;
-      if (not getJsonUnsigned(tag, config_ -> at(tag), dep))
+      URV dpl = 0;
+      if (not getJsonUnsigned(tag, config_ -> at(tag), dpl))
         errors++;
       else
-        hart.setDebugParkLoop(dep);
+        {
+          if (dpl != ~URV(0) and (dpl % 4) != 0)
+            {
+              cerr << "Error: Invalid debug park loop value (" << config_ -> at(tag)
+                   << ") -- must be a multiple of 4\n";
+              errors++;
+            }
+          else
+            hart.setDebugParkLoop(dpl);
+        }
+    }
+
+  tag = "debug_park_loop_bytes";
+  if (config_ -> contains(tag))
+    {
+      URV dplb = 0;
+      if (not getJsonUnsigned(tag, config_ -> at(tag), dplb))
+        errors++;
+      else
+        {
+          if ((dplb % 4) != 0 or dplb > 64)
+            {
+              cerr << "Error: Invalid debug_park_loop_bytes value (" << config_ -> at(tag)
+                   << ") -- must be a multiple of 4 between 0 and 64 inclusive\n";
+              errors++;
+            }
+          else
+            hart.setDebugParkLoopBytes(dplb);
+        }
+    }
+
+  tag = "debug_module_address_range";
+  if (config_ -> contains(tag))
+    {
+      auto dmar = config_ -> at(tag);
+      if (not dmar.is_array())
+        {
+          cerr << "Error: Expecting an array value for config tag '" << tag << "'\n";
+          errors++;
+        }
+      else if (dmar.size() != 2)
+        {
+          cerr << "Error: Expecting an array size of 2 for config tag '" << tag << "'\n";
+          errors++;
+        }
+      else
+        {
+          uint64_t start = 0, end = 0;
+          if (getJsonUnsigned("debug_module_address_range[0]", dmar.at(0), start) and
+              getJsonUnsigned("debug_module_address_range[1]", dmar.at(1), end))
+            {
+              hart.setDebugModuleAddrRange(start, end);
+            }
+        }
     }
 
   tag = "debug_trap_address";

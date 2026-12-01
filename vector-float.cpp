@@ -6906,6 +6906,63 @@ Hart<URV>::doVecFpRedSumStride(std::vector<ELEM_TYPE>& elems, unsigned numElems,
 
 
 template <typename URV>
+template <typename ELEM_TYPE>
+void
+Hart<URV>::doVecFpRedSum256bChunk64bFold(std::vector<ELEM_TYPE>& elems, unsigned numElems)
+{
+  using VSO = VecRegs::Step::Operation;
+
+  auto add = [this](ELEM_TYPE a, ELEM_TYPE b) -> ELEM_TYPE
+  {
+    ELEM_TYPE result = doFadd(a, b);
+    URV incFlags = activeSimulatorFpFlags();
+    vecRegs_.fpFlags_.push_back(incFlags);
+    vecRegs_.steps_.emplace_back(VSO::AdjacRed, a, b, result);
+    return result;
+  };
+
+  const unsigned chunkElems = 256 / (8 * sizeof(ELEM_TYPE));  // Elements in a 256-bit chunk.
+  const unsigned pieceElems = 64 / (8 * sizeof(ELEM_TYPE));   // Elements in a 64-bit piece.
+
+  if (numElems < chunkElems or numElems % chunkElems != 0)
+    {
+      doVecFpRedSumAdjacent(elems, numElems, 1);   // Not a whole number of chunks.
+      return;
+    }
+
+  unsigned numChunks = numElems / chunkElems;
+  std::vector<ELEM_TYPE> chunkSums(numChunks);
+  std::vector<ELEM_TYPE> pieceSum(pieceElems);   // The four pieces of a chunk added: one piece wide.
+
+  for (unsigned c = 0; c < numChunks; ++c)
+    {
+      unsigned base = c * chunkElems;
+      // Add the four 64-bit pieces element by element: (p0 + p1) + (p2 + p3).
+      for (unsigned j = 0; j < pieceElems; ++j)
+        {
+          ELEM_TYPE p01 = add(elems.at(base + j), elems.at(base + pieceElems + j));
+          ELEM_TYPE p23 = add(elems.at(base + 2*pieceElems + j), elems.at(base + 3*pieceElems + j));
+          pieceSum.at(j) = add(p01, p23);
+        }
+
+      // Fold the elements of the piece sum: a balanced tree of adjacent elements.
+      for (unsigned n = pieceElems; n > 1; n >>= 1)
+        for (unsigned i = 0; i < n / 2; ++i)
+          pieceSum.at(i) = add(pieceSum.at(2*i), pieceSum.at(2*i + 1));
+
+      chunkSums.at(c) = pieceSum.at(0);
+    }
+
+  // Add the chunk sums: a balanced tree of adjacent chunks.
+  for (unsigned n = numChunks; n > 1; n >>= 1)
+    for (unsigned i = 0; i < n / 2; ++i)
+      chunkSums.at(i) = add(chunkSums.at(2*i), chunkSums.at(2*i + 1));
+
+  elems.at(0) = chunkSums.at(0);
+}
+
+
+template <typename URV>
 template<typename ELEM_TYPE>
 void
 Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
@@ -6920,7 +6977,21 @@ Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
 
   bool anyActive = false;
 
-  if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
+  // No active element: with the pass-through configured, vd[0] gets vs2[0]
+  // (the ISA vs1[0]) unchanged, nothing is added and no flag is raised.
+  bool noActive = true;
+  for (unsigned ix = start; ix < elems; ++ix)
+    if (not masked or vecRegs_.isActive(0, ix))
+      noActive = false;
+
+  bool vs2Passthrough = noActive and
+    vecRegs_.fpUnorderedSumNoActivePassthrough_.at(__builtin_ctz(sizeof(ELEM_TYPE)));
+
+  bool chunkFold = vecRegs_.fpUnorderedSum256bChunk64bFold_.at(__builtin_ctz(sizeof(ELEM_TYPE)));
+
+  if (vs2Passthrough)
+    vecRegs_.fpFlags_.push_back(0);
+  else if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
     {
       for (unsigned ix = start; ix < elems; ++ix)
         {
@@ -6959,21 +7030,25 @@ Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
         doVecFpRedSumGroup(tree, vecRegs_.elemWidth(), group);
 
       // Perform adjacent vec register reduce.
-      doVecFpRedSumAdjacent(tree, vecRegs_.singleMax(vecRegs_.elemWidth()), 2);
+      if (chunkFold)
+        doVecFpRedSum256bChunk64bFold(tree, vecRegs_.singleMax(vecRegs_.elemWidth()));
+      else
+        doVecFpRedSumAdjacent(tree, vecRegs_.singleMax(vecRegs_.elemWidth()), 2);
 
       using VSO = VecRegs::Step::Operation;
 
-      // scalar operand in second-to-last step.
+      // scalar operand (the last add with chunk folding, the second-to-last otherwise).
       e1 = tree.at(0);
       result = doFadd(e1, e2);
       URV incFlags = activeSimulatorFpFlags();
       vecRegs_.fpFlags_.push_back(incFlags);
       vecRegs_.steps_.emplace_back(VSO::ScalarRed, e1, e2, result);
 
-      // remaining operand in last step. When a vector register holds a single
-      // element (VLEN == SEW), the reduction above already left one value in
-      // tree[0] and there is no remaining operand.
-      if (vecRegs_.singleMax(vecRegs_.elemWidth()) > 1)
+      // remaining operand in last step: only without chunk folding, which leaves
+      // one value in tree[0]. When a vector register holds a single element
+      // (VLEN == SEW), the reduction above already left one value in tree[0]
+      // and there is no remaining operand.
+      if (not chunkFold and vecRegs_.singleMax(vecRegs_.elemWidth()) > 1)
         {
           e1 = tree.at(1);
           e2 = result;
@@ -6988,7 +7063,7 @@ Hart<URV>::vfredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group,
   // is only allowed for vfredusum.vs and NOT for vfredosum.vs,
   // vfredmin.vs, and vfredmax.vs. It stands for an addition of the
   // additive identity, so a signaling NaN also raises invalid.
-  if (not anyActive and std::isnan(result) and
+  if (not anyActive and not vs2Passthrough and std::isnan(result) and
       vecRegs_.fpUnorderedSumCanonical_.at(__builtin_ctz(sizeof(ELEM_TYPE))))
     {
       if (isSnan(result))
@@ -7348,7 +7423,21 @@ Hart<URV>::vfwredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group
 
   bool anyActive = false;
 
-  if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
+  // No active element: with the pass-through configured, vd[0] gets vs2[0]
+  // (the ISA vs1[0]) unchanged, nothing is added and no flag is raised.
+  bool noActive = true;
+  for (unsigned ix = start; ix < elems; ++ix)
+    if (not masked or vecRegs_.isActive(0, ix))
+      noActive = false;
+
+  bool vs2Passthrough = noActive and
+    vecRegs_.fpUnorderedSumNoActivePassthrough_.at(__builtin_ctz(sizeof(ELEM_TYPE2X)));
+
+  bool chunkFold = vecRegs_.fpUnorderedSum256bChunk64bFold_.at(__builtin_ctz(sizeof(ELEM_TYPE2X)));
+
+  if (vs2Passthrough)
+    vecRegs_.fpFlags_.push_back(0);
+  else if (not vecRegs_.fpUnorderedSumTreeRed_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
     {
       for (unsigned ix = start; ix < elems; ++ix)
         {
@@ -7397,11 +7486,14 @@ Hart<URV>::vfwredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group
         doVecFpRedSumGroup(tree, dsew, group);
 
       // Perform adjacent vec register elements reduce.
-      doVecFpRedSumAdjacent(tree, vecRegs_.singleMax(dsew), 2);
+      if (chunkFold)
+        doVecFpRedSum256bChunk64bFold(tree, vecRegs_.singleMax(dsew));
+      else
+        doVecFpRedSumAdjacent(tree, vecRegs_.singleMax(dsew), 2);
 
       using VSO = VecRegs::Step::Operation;
 
-      // scalar operand in second-to-last step.
+      // scalar operand (the last add with chunk folding, the second-to-last otherwise).
       ELEM_TYPE2X e1dw = tree.at(0);
       ELEM_TYPE2X e2dw = result;
       result = doFadd(e1dw, e2dw);
@@ -7409,20 +7501,24 @@ Hart<URV>::vfwredusum_vs(unsigned vd, unsigned vs1, unsigned vs2, unsigned group
       vecRegs_.fpFlags_.push_back(incFlags);
       vecRegs_.steps_.emplace_back(VSO::ScalarRed, e1dw, e2dw, result);
 
-      // remaining operand in last step.
-      e1dw = tree.at(1);
-      e2dw = result;
-      result = doFadd(e1dw, e2dw);
-      incFlags = activeSimulatorFpFlags();
-      vecRegs_.fpFlags_.push_back(incFlags);
-      vecRegs_.steps_.emplace_back(VSO::AdjacRed, e1dw, e2dw, result);
+      // remaining operand in last step: only without chunk folding, which leaves
+      // one value in tree[0].
+      if (not chunkFold)
+        {
+          e1dw = tree.at(1);
+          e2dw = result;
+          result = doFadd(e1dw, e2dw);
+          incFlags = activeSimulatorFpFlags();
+          vecRegs_.fpFlags_.push_back(incFlags);
+          vecRegs_.steps_.emplace_back(VSO::AdjacRed, e1dw, e2dw, result);
+        }
     }
 
   // Note: NaN canonicalization when there are no active elements
   // is only allowed for vfwredusum.vs and NOT for vfwredosum.vs. It
   // stands for an addition of the additive identity, so a signaling
   // NaN also raises invalid.
-  if (not anyActive and std::isnan(result) and
+  if (not anyActive and not vs2Passthrough and std::isnan(result) and
       vecRegs_.fpUnorderedSumCanonical_.at(__builtin_ctz(sizeof(ELEM_TYPE2X))))
     {
       if (isSnan(result))

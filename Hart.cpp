@@ -586,7 +586,7 @@ Hart<URV>::processExtensions(bool verbose)
   flag = flag and isa_.isEnabled(RvExtension::H);
   enableHypervisorMode(flag);
 
-  flag = value & 1;  // MISA.A  : AMO
+  flag = value & 1;  // MISA.A  : AMO and LRSC.
   enableExtension(RvExtension::Zaamo, isa_.isEnabled(RvExtension::Zaamo));
   enableExtension(RvExtension::Zalrsc, isa_.isEnabled(RvExtension::Zalrsc));
 
@@ -2137,7 +2137,8 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isRead()  or  (virtMem_.isExecForRead() and not pmp.isExec()))
-          return EC::LOAD_ACC_FAULT;
+          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+            return EC::LOAD_ACC_FAULT;
       }
 
     if (steeEnabled_)
@@ -2154,7 +2155,8 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isRead() or (virtMem_.isExecForRead() and not pma.isExec()))
-      return EC::LOAD_ACC_FAULT;
+      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+        return EC::LOAD_ACC_FAULT;
 
     if (misal)
       {
@@ -3325,12 +3327,10 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   if (va & 1)
     return ExceptionCause::INST_ADDR_MISAL;
 
-  if (pmpEnabled_)
-    {
-      auto pmp = pmpMgr_.accessPmp(privilegeMode(), pa, 2);
-      if (not pmp.isExec())
-	return ExceptionCause::INST_ACC_FAULT;
-    }
+  // Check PMP and trap on missing exec permission unless in debug mode program buffer.
+  if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa, 2).isExec())
+    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+      return ExceptionCause::INST_ACC_FAULT;
 
   if (steeEnabled_)
     {
@@ -3346,9 +3346,11 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
       pa = stee_.clearSecureBits(pa);
     }
 
+  // Check PMA and trap on missing exec permission unless in debug mode program buffer.
   auto pma = pmaMgr_.accessPma(pa);
   if (not pma.isExec())
-    return ExceptionCause::INST_ACC_FAULT;
+    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+      return ExceptionCause::INST_ACC_FAULT;
 
   bool wordAligned = (pa & 3) == 0;
   bool umfc = mcm_ and fetchCache_;   // Use MCM fetch cache.
@@ -3412,11 +3414,14 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
         }
     }
 
+  // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa2, 2).isExec())
-    {
-      va += 2; // To report faulting portion of fetch.
-      return ExceptionCause::INST_ACC_FAULT;
-    }
+    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+      {
+        va += 2; // To report faulting portion of fetch.
+        return ExceptionCause::INST_ACC_FAULT;
+      }
+
   if (steeEnabled_)
     {
       if (not stee_.isValidAddress(pa2))
@@ -3436,10 +3441,11 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   auto pma2 = pmaMgr_.accessPma(pa2);
   if (not pma2.isExec())
-    {
-      va += 2;  // To report faulting portion of fetch.
-      return ExceptionCause::INST_ACC_FAULT;
-    }
+    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+      {
+        va += 2;  // To report faulting portion of fetch.
+        return ExceptionCause::INST_ACC_FAULT;
+      }
 
   uint16_t upperHalf = 0;
   if (not memory_.readInst(pa2, upperHalf))
@@ -14780,7 +14786,8 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isWrite())
-          return EC::STORE_ACC_FAULT;
+          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+            return EC::STORE_ACC_FAULT;
       }
 
     if (steeEnabled_)
@@ -14795,7 +14802,8 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isWrite())
-      return EC::STORE_ACC_FAULT;
+      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+        return EC::STORE_ACC_FAULT;
 
     if (misal)
       {
