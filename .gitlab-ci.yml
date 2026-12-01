@@ -220,16 +220,6 @@ notify-riescue:
 #     project: riscv/dv/rv_tester
 
 
-
-upload-release:
-  stage: upload
-  dependencies:
-    - "build-job"
-  script:
-    - bash upload/upload.sh
-  only:
-    - tags
-
 # pre-release-ascalon:
 #   <<: *pre-release-template
 #   variables:

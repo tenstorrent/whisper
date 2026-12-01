@@ -845,9 +845,21 @@ as is.
 When true, causes reservations to be canceled on traps. Default is false.
 
 ### debug_park_loop
-Defines the address of the entry point of the debug mode park
-look. Whisper will jump to this address upon entering debug mode if
-this address is not an all ones bit pattern. Default: all ones bit pattern.
+Defines the address of the entry point of the debug mode park loop (also know as the debug
+mode program buffer). Whisper will jump to this address upon entering debug mode if this
+address is not an all ones bit pattern. If not all ones, the specified address must be a
+multiple of 4. Default: all ones bit pattern.
+
+### debug_park_loop_bytes
+Defines the size of the debug park loop program in bytes. The size must be a multiple of
+4 between 0 and 64.  Default is 64.
+
+### debug_module_address_range
+Defines the address range of the debug module. The value is an array of 2 addresses
+specifying the start and end address of the range respectively where the end is exclusive.
+The default is [0, 0] implying no debug module. Load/store addresses in this range
+are exepmt from PMA/PMP checking when the hart is in debug mode and is executing
+from the program buffer.
 
 ### debug_trap_address
 Defines the address of the debug mode exception handler.  Whisper will
@@ -1006,6 +1018,12 @@ The vector configuration is an object with the following fields:
 
 * fp_usum_nan_canonicalize: for each EEW, enables use of canonical NaN in
   vfredusum/vfwredusum result, default is false.
+
+* fp_usum_no_active_elements_passthrough: for each EEW, vfredusum/vfwredusum with no active
+  element write vs1[0] unchanged to vd[0] and raise no flags, default is false.
+
+* fp_usum_256b_chunk_64b_fold: for each EEW, enables the 256-bit chunk, 64-bit fold
+  summation order of tree-mode vfredusum/vfwredusum, default is false.
 
 * dot_product_partition: for each EEW (only "e8" and "e16" have any effect, matching the
   Zvfqwdota8f/Zvfqwbdota8f and Zvfwdota16bf/Zvfwbdota16bf RVBNA floating-point dot-product

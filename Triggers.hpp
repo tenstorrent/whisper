@@ -357,7 +357,7 @@ namespace WdRiscv
 
     /// Read the tdata1 register of the trigger. This is typically the control register of
     /// the trigger. A CSR instruction that reads TDATA1 may trip a trigger and that will
-    /// modify data1. If that happens, we return the valye of TDATA1 before the tripping.
+    /// modify data1. If that happens, we return the value of TDATA1 before the tripping.
     URV readData1() const
     { return modifiedT1_? prevData1_ : data1_.value_; }
 
