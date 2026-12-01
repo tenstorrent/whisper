@@ -1516,11 +1516,6 @@ namespace WdRiscv
     uint64_t getTime() const
     { return time_; }
 
-    /// Set the time CSR value. Used by a timing model that drives time from its own clock
-    /// (with autoIncrementTimer(false)).
-    void setTime(uint64_t t)
-    { atomic_ref(time_).store(t, std::memory_order_relaxed); }
-
     /// Return count of traps (exceptions or interrupts) seen by this
     /// hart.
     uint64_t getTrapCount() const
