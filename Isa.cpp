@@ -155,6 +155,9 @@ static constexpr auto STRING_EXT_PAIRS = std::to_array<std::pair<std::string_vie
   { "smcntrpmf", RvExtension::Smcntrpmf },
   { "smepmp", RvExtension::Smepmp },
   { "zvtbase", RvExtension::Zvtbase },
+  { "zvt8e", RvExtension::Zvt8e },
+  { "zvt16e", RvExtension::Zvt16e },
+  { "zvt64e", RvExtension::Zvt64e },
   { "zvti8i32mm", RvExtension::Zvti8i32mm },
   { "zvtofp8fmm", RvExtension::Zvtofp8fmm },
   { "zvtfp16fmm", RvExtension::Zvtfp16fmm },
@@ -329,6 +332,9 @@ Isa::Isa()
   infoVec_.at(extIx(RvExtension::Zvl512b)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvl1024b)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvtbase)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zvt8e)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zvt16e)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zvt64e)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvti8i32mm)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvtofp8fmm)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvtfp16fmm)) = Info{ {{1,0}}, {1,0} };
@@ -754,6 +760,24 @@ Isa::applyIsaString(std::string_view isaStr)
     { RvExtension::Smctr,    RvExtension::Sscsrind, "smctr",    "sscsrind" },
     { RvExtension::Ssctr,    RvExtension::S,        "ssctr",    "s"        },
     { RvExtension::Ssctr,    RvExtension::Sscsrind, "ssctr",    "sscsrind" },
+    // Zvt (matrix) extension dependencies. Each of Zvt8e, Zvt16e, and Zvt64e builds on
+    // Zvtbase. Each computational extension requires Zvtbase and the tile moves, loads,
+    // and stores of both the multiplicand width and the accumulator width (TEW=32 is
+    // provided by Zvtbase).
+    { RvExtension::Zvt8e,       RvExtension::Zvtbase, "zvt8e",       "zvtbase" },
+    { RvExtension::Zvt16e,      RvExtension::Zvtbase, "zvt16e",      "zvtbase" },
+    { RvExtension::Zvt64e,      RvExtension::Zvtbase, "zvt64e",      "zvtbase" },
+    { RvExtension::Zvti8i32mm,  RvExtension::Zvtbase, "zvti8i32mm",  "zvtbase" },
+    { RvExtension::Zvti8i32mm,  RvExtension::Zvt8e,   "zvti8i32mm",  "zvt8e"   },
+    { RvExtension::Zvtofp8fmm,  RvExtension::Zvtbase, "zvtofp8fmm",  "zvtbase" },
+    { RvExtension::Zvtofp8fmm,  RvExtension::Zvt8e,   "zvtofp8fmm",  "zvt8e"   },
+    { RvExtension::Zvtfp16fmm,  RvExtension::Zvtbase, "zvtfp16fmm",  "zvtbase" },
+    { RvExtension::Zvtfp16fmm,  RvExtension::Zvt16e,  "zvtfp16fmm",  "zvt16e"  },
+    { RvExtension::Zvtbf16fmm,  RvExtension::Zvtbase, "zvtbf16fmm",  "zvtbase" },
+    { RvExtension::Zvtbf16fmm,  RvExtension::Zvt16e,  "zvtbf16fmm",  "zvt16e"  },
+    { RvExtension::Zvtfmm,      RvExtension::Zvtbase, "zvtfmm",      "zvtbase" },
+    { RvExtension::Zvtdmm,      RvExtension::Zvtbase, "zvtdmm",      "zvtbase" },
+    { RvExtension::Zvtdmm,      RvExtension::Zvt64e,  "zvtdmm",      "zvt64e"  },
 //  { RvExtension::Smip,     RvExtension::Smcsps,   "smip",     "smcsps"   },
 //  { RvExtension::Ssip,     RvExtension::Sscsps,   "ssip",     "sscsps"   },
   });

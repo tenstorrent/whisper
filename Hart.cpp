@@ -747,6 +747,9 @@ Hart<URV>::processExtensions(bool verbose)
   enableExtension(RvExtension::Zvfwbdota16bf, isa_.isEnabled(RvExtension::Zvfwbdota16bf));
 
   enableExtension(RvExtension::Zvtbase, isa_.isEnabled(RvExtension::Zvtbase));
+  enableExtension(RvExtension::Zvt8e, isa_.isEnabled(RvExtension::Zvt8e));
+  enableExtension(RvExtension::Zvt16e, isa_.isEnabled(RvExtension::Zvt16e));
+  enableExtension(RvExtension::Zvt64e, isa_.isEnabled(RvExtension::Zvt64e));
   enableExtension(RvExtension::Zvti8i32mm, isa_.isEnabled(RvExtension::Zvti8i32mm));
   enableExtension(RvExtension::Zvtofp8fmm, isa_.isEnabled(RvExtension::Zvtofp8fmm));
   enableExtension(RvExtension::Zvtfp16fmm, isa_.isEnabled(RvExtension::Zvtfp16fmm));

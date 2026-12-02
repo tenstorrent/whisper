@@ -166,9 +166,11 @@ Hart<URV>::msetmtype(URV mtypeVal, URV vtypeVal)
       unsigned sewBits = VecRegs::elemWidthInBits(sew);
       unsigned tewBits = sewBits * twiden;
 
-      // vtype.vill |= (SEW * TWIDEN > ELEN). Also illegal if SEW/TWIDEN has no KMAX.
+      // vtype.vill is set if the SEW/TWIDEN combination is not supported by any
+      // implemented Zvt extension (the supported combinations all have a KMAX).
       unsigned kmax = 0;
-      if (tewBits > vecRegs_.elen() or not ZvtState::kmax(sewBits, twiden, kmax))
+      if (not isZvtSewTwidenSupported(sewBits, twiden) or
+          not ZvtState::kmax(sewBits, twiden, kmax))
         vill = true;
       else
         {
@@ -297,6 +299,49 @@ Hart<URV>::setMatStatus(MatStatus value)
 
 template <typename URV>
 bool
+Hart<URV>::isZvtTewSupported(unsigned tewBits) const
+{
+  switch (tewBits)
+    {
+    case 8:  return isRvzvt8e();
+    case 16: return isRvzvt16e();
+    case 32: return isRvzvtbase();
+    case 64: return isRvzvt64e();
+    default: return false;
+    }
+}
+
+
+template <typename URV>
+bool
+Hart<URV>::isZvtSewTwidenSupported(unsigned sewBits, unsigned twiden) const
+{
+  if (not isRvzvtbase())
+    return false;
+
+  switch (twiden)
+    {
+    case 1:
+      // TEW = SEW: provided by Zvtbase (32), Zvt8e, Zvt16e, and Zvt64e.
+      return isZvtTewSupported(sewBits);
+
+    case 2:
+      // Only 16/2 (FP16 and BF16 into FP32) is supported. 8/2 and 32/2 are reserved.
+      return sewBits == 16 and (isRvzvtfp16fmm() or isRvzvtbf16fmm());
+
+    case 4:
+      // Only 8/4 (int8 and OCP FP8 into 32-bit accumulators) is supported. 16/4 is
+      // reserved.
+      return sewBits == 8 and (isRvzvti8i32mm() or isRvzvtofp8fmm());
+
+    default:
+      return false;
+    }
+}
+
+
+template <typename URV>
+bool
 Hart<URV>::isLegalTileLdSt(ElementWidth eew)
 {
   // Saves vstart for tracing and checks that V is enabled and MSTATUS.VS is not off.
@@ -310,7 +355,12 @@ Hart<URV>::isLegalTileLdSt(ElementWidth eew)
   if (zvtState_.mtwiden() == 0 or zvtState_.te() == 0)
     return false;
 
-  // Supported TEW values are those corresponding to supported SEW settings (8..ELEN).
+  // The TEW=EEW tile loads and stores are provided by Zvtbase (32), Zvt8e, Zvt16e, and
+  // Zvt64e. Other TEWs are reserved. The EEW must also be a legal element width (64
+  // requires ELEN >= 64).
+  if (not isZvtTewSupported(VecRegs::elemWidthInBits(eew)))
+    return false;
+
   if (not vecRegs_.legalConfig(eew, GroupMultiplier::One))
     return false;
 
@@ -420,6 +470,20 @@ Hart<URV>::tileLoad(const DecodedInst* di)
       if (not zvtState_.writeElem<ELEM_TYPE>(tile, row, col, elem))
         assert(0 && "Error: Assertion failed: Tile element out of bounds");
       tileWritten = true;
+    }
+
+  // Tail elements (indices >= min(vl, ETE)) of a load are updated using a tail-agnostic
+  // policy: undisturbed or all ones. Nothing is updated if there are no body elements.
+  if (start < count and vecRegs_.isTailAgnosticOnes())
+    {
+      unsigned ete = zvtState_.ete(eewBits);
+      for (unsigned ix = count; ix < ete; ++ix)
+        {
+          unsigned row = 0, col = 0;
+          ZvtState::subsetElemRowCol(pattern, index, ix, row, col);
+          if (not zvtState_.writeElem<ELEM_TYPE>(tile, row, col, ELEM_TYPE(~ELEM_TYPE(0))))
+            assert(0 && "Error: Assertion failed: Tile element out of bounds");
+        }
     }
 
   if (tileWritten)
@@ -656,9 +720,12 @@ Hart<URV>::checkTileMove(const DecodedInst* di, unsigned vecReg)
   if (not checkSewLmulVstart(di))
     return false;
 
-  // MSTATUS.MS must not be off. If mtwiden=0, these instructions are reserved.
+  // MSTATUS.MS must not be off. If mtwiden=0, these instructions are reserved. The moves
+  // use TEW=SEW: TEW=32 is provided by Zvtbase, TEW=8 by Zvt8e, TEW=16 by Zvt16e, and
+  // TEW=64 by Zvt64e; other TEWs are reserved.
   if (not isRvzvtbase() or not isMatEnabled() or zvtState_.mtwiden() == 0 or
-      zvtState_.te() == 0 or di->isMasked())
+      zvtState_.te() == 0 or di->isMasked() or
+      not isZvtTewSupported(vecRegs_.elemWidthInBits()))
     {
       postVecFail(di);
       return false;
@@ -718,7 +785,8 @@ Hart<URV>::vtmv_t_v(unsigned vs2, uint64_t tss, unsigned group)
   zvtState_.decodeTss(tss, tewBits, tile, pattern, index);
 
   // Body elements are those with indices in [vstart, min(vl, ETE) - 1]. Tail elements
-  // of the tile subset are left undisturbed.
+  // of the tile subset (indices >= min(vl, ETE)) are updated using a tail-agnostic
+  // policy: undisturbed or all ones. Nothing is updated if there are no body elements.
   unsigned count = std::min(unsigned(vecRegs_.elemCount()), zvtState_.ete(tewBits));
   unsigned start = csRegs_.peekVstart();
 
@@ -732,6 +800,18 @@ Hart<URV>::vtmv_t_v(unsigned vs2, uint64_t tss, unsigned group)
       if (not zvtState_.writeElem<ELEM_TYPE>(tile, row, col, elem))
         assert(0 && "Error: Assertion failed: Tile element out of bounds");
       written = true;
+    }
+
+  if (written and vecRegs_.isTailAgnosticOnes())
+    {
+      unsigned ete = zvtState_.ete(tewBits);
+      for (unsigned ix = count; ix < ete; ++ix)
+        {
+          unsigned row = 0, col = 0;
+          ZvtState::subsetElemRowCol(pattern, index, ix, row, col);
+          if (not zvtState_.writeElem<ELEM_TYPE>(tile, row, col, ELEM_TYPE(~ELEM_TYPE(0))))
+            assert(0 && "Error: Assertion failed: Tile element out of bounds");
+        }
     }
 
   return written;
@@ -842,9 +922,13 @@ Hart<URV>::execVtzero(const DecodedInst* di)
 
   // MSTATUS.MS must not be off. Unsupported mtype settings (including mtwiden=0) are
   // reserved. Like the matrix arithmetic instructions, a non-zero vstart is illegal.
+  // vtzero is valid for all SEW/TWIDEN settings supported by any implemented extension
+  // and uses TEW=SEW*TWIDEN.
   unsigned tewBits = zvtState_.tew();
   if (not isRvzvtbase() or not isMatEnabled() or zvtState_.mtwiden() == 0 or
-      zvtState_.te() == 0 or csRegs_.peekVstart() != 0)
+      zvtState_.te() == 0 or csRegs_.peekVstart() != 0 or
+      not isZvtSewTwidenSupported(vecRegs_.elemWidthInBits(),
+                                  ZvtState::twidenFromMtwiden(zvtState_.mtwiden())))
     {
       postVecFail(di);
       return;

@@ -2259,6 +2259,18 @@ namespace WdRiscv
     bool isRvzvtbase() const
     { return extensionIsEnabled(RvExtension::Zvtbase); }
 
+    /// Return true if the Zvt8e extension (TEW=8 tile moves, loads, and stores) is enabled.
+    bool isRvzvt8e() const
+    { return extensionIsEnabled(RvExtension::Zvt8e); }
+
+    /// Return true if the Zvt16e extension (TEW=16 tile moves, loads, and stores) is enabled.
+    bool isRvzvt16e() const
+    { return extensionIsEnabled(RvExtension::Zvt16e); }
+
+    /// Return true if the Zvt64e extension (TEW=64 tile moves, loads, and stores) is enabled.
+    bool isRvzvt64e() const
+    { return extensionIsEnabled(RvExtension::Zvt64e); }
+
     /// Return true if the Zvti8i32mm extension (Zvt int8 matrix multiply with int32
     /// accumulators) is enabled.
     bool isRvzvti8i32mm() const
@@ -7113,6 +7125,17 @@ namespace WdRiscv
     void execVtse16(const DecodedInst*);
     void execVtse32(const DecodedInst*);
     void execVtse64(const DecodedInst*);
+
+    /// Return true if tile moves, loads, and stores with the given tile element width
+    /// (in bits) are supported: TEW=32 by Zvtbase, TEW=8 by Zvt8e, TEW=16 by Zvt16e, and
+    /// TEW=64 by Zvt64e.
+    bool isZvtTewSupported(unsigned tewBits) const;
+
+    /// Return true if the given SEW (in bits) and TWIDEN (1, 2, or 4) combination is
+    /// supported by one of the implemented Zvt extensions: 32/1 (Zvtbase), 8/1 (Zvt8e),
+    /// 16/1 (Zvt16e), 64/1 (Zvt64e), 8/4 (Zvti8i32mm, Zvtofp8fmm), and 16/2 (Zvtfp16fmm,
+    /// Zvtbf16fmm). All other combinations are reserved.
+    bool isZvtSewTwidenSupported(unsigned sewBits, unsigned twiden) const;
 
     /// Return true if it is legal to execute a Zvt tile load/store instruction
     /// with the given element width.
