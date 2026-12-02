@@ -3565,34 +3565,38 @@ namespace WdRiscv
 
       if (pbmt == VirtMem::Pbmt::Nc)
         {
-          if (not pmaManager().amoInNc())
-            pma.disable(Pma::Attrib::Amo);
-          else if (bbl_)
-            pma.enable(Pma::Attrib::Amo);
           if (bbl_)
             {
+              // PMA supported atomic and reservability types are ignored under PBMT
+              // (attribute.adoc L55); only the configuration decides.
+              pma.disable(Pma::Attrib::Amo);
+              pma.disable(Pma::Attrib::Rsrv);
+              if (pmaManager().amoInNc())
+                pma.enable(Pma::Attrib::Amo);
               if (pmaManager().rsrvInNc())
                 pma.enable(Pma::Attrib::Rsrv);
-              else
-                pma.disable(Pma::Attrib::Rsrv);
             }
+          else if (not pmaManager().amoInNc())
+            pma.disable(Pma::Attrib::Amo);
           pma.enable(Pma::Attrib::Idempotent);
           pma.disable(Pma::Attrib::Io);
           pma.enable(Pma::Attrib::MisalOk);
         }
       else
         {
-          if (not pmaManager().amoInIo())
-            pma.disable(Pma::Attrib::Amo);
-          else if (bbl_)
-            pma.enable(Pma::Attrib::Amo);
           if (bbl_)
             {
+              // PMA supported atomic and reservability types are ignored under PBMT
+              // (attribute.adoc L55); only the configuration decides.
+              pma.disable(Pma::Attrib::Amo);
+              pma.disable(Pma::Attrib::Rsrv);
+              if (pmaManager().amoInIo())
+                pma.enable(Pma::Attrib::Amo);
               if (pmaManager().rsrvInIo())
                 pma.enable(Pma::Attrib::Rsrv);
-              else
-                pma.disable(Pma::Attrib::Rsrv);
             }
+          else if (not pmaManager().amoInIo())
+            pma.disable(Pma::Attrib::Amo);
           pma.disable(Pma::Attrib::Idempotent);
           pma.enable(Pma::Attrib::Io);
           pma.disable(Pma::Attrib::MisalOk);
