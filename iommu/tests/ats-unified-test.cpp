@@ -129,6 +129,7 @@ public:
 
     // Store the device context address for later use
     deviceContextAddrs_[devId] = dc_addr;
+    deviceContexts_[devId] = dc;
 
     std::cout << "[ATS_HELPER] Device context created at address 0x" << std::hex << dc_addr << std::dec << '\n';
 
@@ -169,6 +170,10 @@ public:
   bool hasDeviceContext(uint32_t devId) const {
     return deviceContextAddrs_.find(devId) != deviceContextAddrs_.end();
   }
+
+  // Get the device context that was used to create the given device.
+  const ExtendedDeviceContext& getDeviceContext(uint32_t devId) const
+  { return deviceContexts_.at(devId); }
 
   // Get device context address
   uint64_t getDeviceContextAddr(uint32_t devId) const {
@@ -224,6 +229,7 @@ private:
   TableBuilder tableBuilder_;
   std::unique_ptr<Iommu> iommu_;
   std::map<uint32_t, uint64_t> deviceContextAddrs_; // devId -> context address
+  std::map<uint32_t, ExtendedDeviceContext> deviceContexts_; // devId -> context
 
   void setupIommu()
   {
@@ -535,6 +541,95 @@ unsigned testAtsSpaPmpDenied() {
   return errors;
 }
 
+// With DC.tc.T2GPA=1 the ATS completion returns the GPA, but the PMP/PMA soft-deny check
+// must be applied to the SPA, not to the returned GPA. Return error count.
+unsigned testAtsT2gpaPmpOnSpa() {
+  std::cout << "\n=== ATS T2GPA: PMP Check Applies To The SPA ===\n";
+
+  AtsTestHelper helper;
+  constexpr uint32_t devId = 0x456;
+  helper.setupDeviceContextWithBuilder(devId, true, true);
+  auto& iommu = helper.getIommu();
+  const auto& dc = helper.getDeviceContext(devId);
+
+  // Map IOVA 0x5000 to GPA 0x40010000. Map the second GiB of guest physical space
+  // (GPA 0x40000000) to SPA 0x80000000 so that the GPA differs from the SPA.
+  constexpr uint64_t iova = 0x5000, gpa = 0x40010000, spa = 0x80010000;
+  pte_t pte;
+  pte.bits.V = pte.bits.R = pte.bits.W = pte.bits.U = 1;
+  pte.bits.A = 1;
+  pte.bits.PPN = gpa >> 12;
+  bool built = helper.getTableBuilder().addSStagePageTableEntry(Iosatp(dc.fsc_), iova, pte, 0);
+
+  TT_IOMMU::Iohgatp iohgatp;
+  iohgatp.value_ = dc.iohgatp_;
+  gpte_t gpte;
+  gpte.bits.V = gpte.bits.R = gpte.bits.W = gpte.bits.X = gpte.bits.U = 1;
+  gpte.bits.A = gpte.bits.D = 1;
+  gpte.bits.PPN = spa >> 12 & ~uint64_t(0x3ffff);   // 1 GiB aligned: SPA 0x80000000.
+  built = built and helper.getTableBuilder().addGStagePageTableEntry(iohgatp, false,
+                                                                    0x40000000, gpte, 2);
+  check("Table setup", built);
+  if (not built)
+    return 1;
+
+  unsigned errors = 0;
+  IommuRequest req = AtsTestHelper::createAtsRequest(devId, iova);
+  Iommu::AtsResponse resp;
+  unsigned cause = 0;
+
+  // Without PMP restrictions: success, the completion returns the GPA.
+  iommu.atsTranslate(req, resp, cause);
+  bool ok = resp.successful() and resp.readPerm and
+            (resp.translatedAddr & ~uint64_t(0xfff)) == gpa;
+  check("T2GPA ATS returns the GPA with R=1", ok);
+  if (not ok)
+    {
+      std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                << " R=" << resp.readPerm << " addr=0x" << std::hex << resp.translatedAddr
+                << std::dec << '\n';
+      ++errors;
+    }
+
+  // PMP entry 0 denies all access to a 4 KiB page. Entry 1 allows everything else.
+  constexpr uint64_t pmpcfgAddr = 0x3000, pmpaddrAddr = 0x3100;
+  bool defined = iommu.definePmpRegs(pmpcfgAddr, 2, pmpaddrAddr, 16);
+  defined = defined and iommu.write(pmpaddrAddr + 8, 8, ~uint64_t(0) >> 10);
+  defined = defined and iommu.write(pmpcfgAddr, 8, 0x1f18);
+  check("PMP configuration", defined);
+  if (not defined)
+    return errors + 1;
+
+  // SPA denied, GPA allowed: R must be 0.
+  iommu.write(pmpaddrAddr, 8, (spa >> 2) | 0x1ff);
+  iommu.atsTranslate(req, resp, cause);
+  ok = resp.successful() and cause == 0 and not resp.readPerm and not resp.writePerm and
+       (resp.translatedAddr & ~uint64_t(0xfff)) == gpa;
+  check("SPA denied by PMP, GPA allowed: R=W=0, GPA returned", ok);
+  if (not ok)
+    {
+      std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                << " R=" << resp.readPerm << " W=" << resp.writePerm << " addr=0x" << std::hex
+                << resp.translatedAddr << std::dec << '\n';
+      ++errors;
+    }
+
+  // GPA denied, SPA allowed: R must stay 1.
+  iommu.write(pmpaddrAddr, 8, (gpa >> 2) | 0x1ff);
+  iommu.atsTranslate(req, resp, cause);
+  ok = resp.successful() and resp.readPerm and
+       (resp.translatedAddr & ~uint64_t(0xfff)) == gpa;
+  check("GPA denied by PMP, SPA allowed: R=1, GPA returned", ok);
+  if (not ok)
+    {
+      std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                << " R=" << resp.readPerm << " addr=0x" << std::hex << resp.translatedAddr
+                << std::dec << '\n';
+      ++errors;
+    }
+  return errors;
+}
+
 int main(int, char**) {
   std::cout << "=== IOMMU ATS Unified Tests (Refactored with TableBuilder) ===\n";
 
@@ -546,6 +641,7 @@ int main(int, char**) {
     errors += testAtsCommandQueue();
     testTableBuilderStats();
     errors += testAtsSpaPmpDenied();
+    errors += testAtsT2gpaPmpOnSpa();
 
     std::cout << "\n=== All ATS tests completed: " << errors << " failure(s) ===\n";
     return errors == 0 ? 0 : 1;
