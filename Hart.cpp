@@ -4893,7 +4893,10 @@ Hart<URV>::syncPmamgrToPmacfg()
       Pma pma;
       uint64_t mask = 0, low = 0, high = 0;
       if (pmaMgr_.unpackPmacfg(cfgVal, low, high, mask, pma))
-        pmaMgr_.setRegionPma(i, pma);
+        {
+          pmaMgr_.setRegionPma(i, pma);
+          pmaMgr_.updateMemMappedAttrib(i);
+        }
 
       auto maskNum = csRegs_.advance(CN::PMAMASK0, i);
       processPmamaskChange(maskNum);
@@ -4922,7 +4925,10 @@ Hart<URV>::syncPmamgrToPmacfg()
       Pma pma;
       uint64_t mask = 0, low = 0, high = 0;
       if (pmaMgr_.unpackPmacfg(cfgVal, low, high, mask, pma))
-        pmaMgr_.setRegionPma(i, pma);
+        {
+          pmaMgr_.setRegionPma(i, pma);
+          pmaMgr_.updateMemMappedAttrib(i);
+        }
 
       processPmamaskChange(CN::MIREG2);
     }
