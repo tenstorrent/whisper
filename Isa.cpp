@@ -284,7 +284,7 @@ Isa::Isa()
   infoVec_.at(extIx(RvExtension::Zalrsc)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zihintntl)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvzip)) = Info{ {{1,0}}, {1,0} };
-  infoVec_.at(extIx(RvExtension::Zvabd)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zvabd)) = Info{ {{0,9}}, {0,9} };
   infoVec_.at(extIx(RvExtension::Smdbltrp)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Ssdbltrp)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zibi)) = Info{ {{0,6}}, {0,6} };
@@ -778,6 +778,9 @@ Isa::applyIsaString(std::string_view isaStr)
     { RvExtension::Zvtfmm,      RvExtension::Zvtbase, "zvtfmm",      "zvtbase" },
     { RvExtension::Zvtdmm,      RvExtension::Zvtbase, "zvtdmm",      "zvtbase" },
     { RvExtension::Zvtdmm,      RvExtension::Zvt64e,  "zvtdmm",      "zvt64e"  },
+    // zvabd.adoc: "The Zvabd extension depends upon Zve32x." Whisper models
+    // the vector extensions as V, so Zvabd requires V.
+    { RvExtension::Zvabd,       RvExtension::V,       "zvabd",       "v"       },
 //  { RvExtension::Smip,     RvExtension::Smcsps,   "smip",     "smcsps"   },
 //  { RvExtension::Ssip,     RvExtension::Sscsps,   "ssip",     "sscsps"   },
   });
