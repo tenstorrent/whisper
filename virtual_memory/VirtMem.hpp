@@ -676,6 +676,17 @@ namespace WdRiscv
     /// Return true if last translation had a fault in translation caused by
     /// a stage 1 implicit access and false otherwise. Sets flag if attempted to update A/D bits
     /// on last stage 1 translation. This is necessary to properly write mtinst/htinst.
+    /// Return true if the last translation failed with an access fault on an implicit
+    /// access of the page table walk (PTE read or A/D update) as opposed to an access
+    /// fault on the explicit access. Standard xtinst transformations apply only to
+    /// explicit accesses.
+    bool implicitAccessFault() const
+    { return implAccFault_; }
+
+    /// Clear the implicit-access-fault indication (after a trap has consumed it).
+    void clearImplicitAccessFault()
+    { implAccFault_ = false; }
+
     bool s1ImplAccTrap(bool& s1ImplicitWrite) const
     {
       s1ImplicitWrite = s1ADUpdate_;
@@ -1114,6 +1125,16 @@ namespace WdRiscv
 
     /// In trace mode, record the cause of the exception in the walk data.  Return the
     /// exception cause.
+    /// Return the access fault for a failed implicit access of a page table walk (PTE read
+    /// or A/D update) and remember that the fault is not on the explicit access.
+    ExceptionCause implicitAccessFault(bool read, bool /*write*/, bool exec)
+    {
+      implAccFault_ = true;
+      if (exec)  return ExceptionCause::INST_ACC_FAULT;
+      if (read)  return ExceptionCause::LOAD_ACC_FAULT;
+      return ExceptionCause::STORE_ACC_FAULT;
+    }
+
     ExceptionCause traceException(ExceptionCause cause, bool exec, size_t walkIx)
     {
       if (trace_)
@@ -1200,6 +1221,7 @@ namespace WdRiscv
 
     // Extra trap information
     bool s1ImplAccTrap_ = false;
+    bool implAccFault_ = false;  // Access fault on a page table walk implicit access.
     bool s1ADUpdate_ = false;
     uint64_t s1Gpa_ = 0;         // Output of stage1 (guest physical address).
 

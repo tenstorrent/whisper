@@ -3724,7 +3724,7 @@ isGpaTrap(unsigned causeCode)
 template <typename URV>
 uint32_t
 Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeCode,
-                          URV info, uint64_t info2) const
+                          URV info, uint64_t /*info2*/) const
 {
   using EC = ExceptionCause;
 
@@ -3749,13 +3749,28 @@ Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeC
       break;
     }
 
+  // Standard transformations are defined only for exceptions arising from explicit memory
+  // accesses: an access fault on a PTE read or A/D update of the page table walk is not one.
+  if ((cause == EC::LOAD_ACC_FAULT or cause == EC::STORE_ACC_FAULT) and
+      virtMem_.implicitAccessFault())
+    return 0;
+
   // Implicit accesses for VS-stage address translation generate a pseudocode.
   if (isGpaTrap(causeCode))
     {
       bool s1ImplicitWrite = false;
-      // FIXME: info2 should be checked non-zero first
-      if (virtMem_.s1ImplAccTrap(s1ImplicitWrite) and info2)
+      if (virtMem_.s1ImplAccTrap(s1ImplicitWrite))
         {
+#if 0
+          // This is allowed but is not mandatory.
+
+          // Implicit access: a standard transformation is never allowed. Use the
+          // pseudoinstruction only if a nonzero value goes to MTVAL2/HTVAL (GPA >> 2),
+          // otherwise write zero.
+          if ((info2 >> 2) == 0)
+            return 0;
+#endif
+
           /// From Table 8.12 of privileged spec.
           if constexpr (sizeof(URV) == 4)
             return 0x2000 | (uint32_t(s1ImplicitWrite) << 5);
@@ -3921,6 +3936,7 @@ Hart<URV>::initiateTrap(const DecodedInst* di, bool interrupt,
   bool dataVirt = hyperLs_ or (ldStVirt and ldStPm != PM::Machine);
 
   uint32_t tinst = isRvh()? createTrapInst(di, interrupt, cause, info, info2) : 0;
+  virtMem_.clearImplicitAccessFault();  // Consumed by createTrapInst.
 
   setPrivilegeMode(nextMode);
   setVirtualMode(nextVirt);

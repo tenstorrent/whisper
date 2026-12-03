@@ -276,6 +276,7 @@ VirtMem::translate(uint64_t va, PrivilegeMode priv, bool twoStage,
 		   bool read, bool write, bool exec, uint64_t& gpa, uint64_t& pa)
 {
   twoStage_ = twoStage;
+  implAccFault_ = false;
 
   if (twoStage)
     return twoStageTranslate(va, priv, read, write, exec, gpa, pa);
@@ -759,7 +760,7 @@ VirtMem::pageTableWalk(uint64_t address, PrivilegeMode privMode, bool read, bool
       // the PMP/PMA access check on a hit). isAddrReadable+memRead would both
       // fault as accessFault, so the combined check is trace-equivalent.
       if (not readPteCached(pteAddr, pte.data_))
-	return traceException(accessFaultType(read, write, exec), exec, walkIx);
+	return traceException(implicitAccessFault(read, write, exec), exec, walkIx);
 
       if (trace_)
         walkVec.back().ptes_.back() = pte.data_;  // Save PTE value.
@@ -851,7 +852,7 @@ VirtMem::pageTableWalk(uint64_t address, PrivilegeMode privMode, bool read, bool
 
 	  // B1. Check PMP.
 	  if (not isAddrWritable(pteAddr))
-	    return traceException(accessFaultType(read, write, exec), exec, walkIx);
+	    return traceException(implicitAccessFault(read, write, exec), exec, walkIx);
 
 	  {
 	    // B2. Compare pte to the same coherent view used for the walk's PTE
@@ -963,10 +964,10 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
 
       // Check PMP. The privMode here is the effective one that already accounts for MPRV.
       if (not isAddrReadable(pteAddr))
-	return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+	return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
       if (not memRead(pteAddr, bigEndStage2_, pte.data_))
-        return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+        return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
       if (trace_)
         walkVec.back().ptes_.back() = pte.data_;  // Save PTE value.
@@ -1040,7 +1041,7 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
 
 	  // B1. Check PMP.
 	  if (not isAddrWritable(pteAddr))
-	    return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+	    return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
 	  {
 	    // B2. Compare pte to memory.
@@ -1162,10 +1163,10 @@ VirtMem::stage1PageTableWalk(uint64_t address, PrivilegeMode privMode, bool read
 
       // Check PMP. The privMode here is the effective one that already accounts for MPRV.
       if (not isAddrReadable(pteAddr))
-	return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+	return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
       if (not memRead(pteAddr, bigEndStage1_, pte.data_))
-        return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+        return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
       if (trace_)
         {
@@ -1273,7 +1274,7 @@ VirtMem::stage1PageTableWalk(uint64_t address, PrivilegeMode privMode, bool read
 
 	  // Check PMP.
 	  if (not isAddrWritable(pteAddr))
-	    return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+	    return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
 	  {
 	    // B2. Compare pte to memory.
@@ -1298,7 +1299,7 @@ VirtMem::stage1PageTableWalk(uint64_t address, PrivilegeMode privMode, bool read
               }
 
 	    if (not memWrite(pteAddr2, bigEndStage1_, orig.data_))
-              return traceException(accessFaultType(read, write, exec), forFetch_, walkIx);
+              return traceException(implicitAccessFault(read, write, exec), forFetch_, walkIx);
 
             // We do this for backward compatibility. This should not be done.
             if (trace_)
