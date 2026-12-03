@@ -1403,7 +1403,11 @@ Mcm<URV>::retire(Hart<URV>& hart, uint64_t time, uint64_t tag,
   if (instr->isLoad_)
     {
       ok = commitReadOps(hart, *instr);
-      instr->complete_ = checkLoadComplete(*instr);
+      // Vector loads: commitVecReadOps already set complete_ from the elements Whisper
+      // executed. The scalar check would test physAddr_/size_, which may refer to an element
+      // of a partially executed (trapped) instruction that Whisper has discarded.
+      if (not di.isVector())
+        instr->complete_ = checkLoadComplete(*instr);
     }
 
   if (instr->di_.instId() == InstId::sfence_vma)
