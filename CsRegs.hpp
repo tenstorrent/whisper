@@ -3318,10 +3318,6 @@ namespace WdRiscv
     bool sstcEnabled_ = false;    // Supervisor time compare
     bool cofEnabled_ = false;     // Counter overflow
 
-    // VSINH/VUINH bits removed from the MHPMEVENT write/poke masks while the
-    // hypervisor is disabled; the stored field values are retained.
-    std::array<URV, 29> mhpmeventHyperInhWriteMask_{};
-    std::array<URV, 29> mhpmeventHyperInhPokeMask_{};
     bool stateenOn_ = false;      // Mstateen extension.
     bool sdtrigOn_ = false;       // Stdtrig (debug triggers) extension.
     bool mscontextOn_ = false;    // mscontext alias of scontext (debug spec 5.7.10).
