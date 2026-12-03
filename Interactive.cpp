@@ -1127,6 +1127,12 @@ Interactive<URV>::pokeCommand(Hart<URV>& hart, const std::string& line,
 	    return false;
 	  hart.setCoherentIcache(val);
 	}
+      else if (addrStr == "napotadfromalias")
+	{
+	  if (not parseCmdLineNumber("value1", tokens.at(3), val))
+	    return false;
+	  hart.setNapotAdFromAlias(val);
+	}
       return true;
     }
 

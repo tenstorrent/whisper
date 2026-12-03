@@ -3581,6 +3581,11 @@ namespace WdRiscv
     void setCoherentIcache(bool flag)
     { coherentIcache_ = flag; }
 
+    /// If flag is true, a page table walk does not set A/D in a NAPOT leaf PTE when
+    /// another PTE of the same NAPOT range already has them (see VirtMem).
+    void setNapotAdFromAlias(bool flag)
+    { virtMem_.setNapotAdFromAlias(flag); }
+
     /// Support early fetch of opcodes in MCM mode.
     bool mcmDecode(uint64_t tag, uint64_t addr, unsigned size)
     {
