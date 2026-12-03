@@ -2760,11 +2760,11 @@ bool
 Interactive<URV>::mdwritebackCommand(Hart<URV>& hart, const std::string& line,
 				      const std::vector<std::string>& tokens)
 {
-  // Format: mdwriteback <physical-address> [<data>]
-  if (tokens.size() != 3 and tokens.size() != 2)
+  // Format: mdwriteback <physical-address> [<data> [<byte-mask> <retained>]]
+  if (tokens.size() != 2 and tokens.size() != 3 and tokens.size() != 5)
     {
       cerr << "Invalid mdwriteback command: " << line << '\n';
-      cerr << "  Expecting: mdwriteback <addr> [<data>]\n";
+      cerr << "  Expecting: mdwriteback <addr> [<data> [<mask> <retained>]]\n";
       return false;
     }
 
@@ -2808,7 +2808,17 @@ Interactive<URV>::mdwritebackCommand(Hart<URV>& hart, const std::string& line,
       std::reverse(data.begin(), data.end()); // Least sig byte now first
     }
 
-  return system_.mcmDWriteback(hart, this->time_, addr, data);
+  uint64_t mask = 0;
+  uint64_t retained = 0;
+  if (tokens.size() == 5)
+    {
+      if (not parseCmdLineNumber("mask", tokens.at(3), mask))
+        return false;
+      if (not parseCmdLineNumber("retained", tokens.at(4), retained))
+        return false;
+    }
+
+  return system_.mcmDWriteback(hart, this->time_, addr, data, mask, retained == 0);
 }
 
 
