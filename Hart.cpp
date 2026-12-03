@@ -2140,7 +2140,7 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isRead()  or  (virtMem_.isExecForRead() and not pmp.isExec()))
-          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+          if (not exemptedDebugModeDataAcc(pa))
             return EC::LOAD_ACC_FAULT;
       }
 
@@ -2158,7 +2158,7 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isRead() or (virtMem_.isExecForRead() and not pma.isExec()))
-      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+      if (not exemptedDebugModeDataAcc(pa))
         return EC::LOAD_ACC_FAULT;
 
     if (misal)
@@ -3332,7 +3332,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa, 2).isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+    if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   if (steeEnabled_)
@@ -3352,7 +3352,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   // Check PMA and trap on missing exec permission unless in debug mode program buffer.
   auto pma = pmaMgr_.accessPma(pa);
   if (not pma.isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+    if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   bool wordAligned = (pa & 3) == 0;
@@ -3419,7 +3419,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa2, 2).isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+    if (not exemptedDebugModeFetch(pa2))
       {
         va += 2; // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
@@ -3444,7 +3444,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   auto pma2 = pmaMgr_.accessPma(pa2);
   if (not pma2.isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+    if (not exemptedDebugModeFetch(pa2))
       {
         va += 2;  // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
@@ -14811,7 +14811,7 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isWrite())
-          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+          if (not exemptedDebugModeDataAcc(pa))
             return EC::STORE_ACC_FAULT;
       }
 
@@ -14827,7 +14827,7 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isWrite())
-      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+      if (not exemptedDebugModeDataAcc(pa))
         return EC::STORE_ACC_FAULT;
 
     if (misal)

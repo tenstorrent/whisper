@@ -3702,6 +3702,16 @@ namespace WdRiscv
 
   protected:
 
+    /// Return true if data access (ld/st) of the given physical address is being done in
+    /// debug mode and is exempted from PMP/PMA checks.
+    bool exemptedDebugModeDataAcc(uint64_t pa) const
+    { return inDebugParkLoop() and (isDebugModuleAddr(pa) or dmRelaxedPriv_); }
+
+    /// Return true if the fetch from the given physical address is being done in debug
+    /// mode and is exempted from PMP/PMA checks.
+    bool exemptedDebugModeFetch(uint64_t pa) const
+    { return inDebugParkLoop() and (isParkLoopAddr(pa) or dmRelaxedPriv_); }
+
     /// Support memory consistency model (MCM) instruction cache. Read 2 bytes from the
     /// given address (must be even) into inst. Return true on success.  Return false if
     /// the line of the given address is not in the cache.
@@ -7714,6 +7724,7 @@ namespace WdRiscv
     bool criticalErrorStep_ = false; // The last step entered, or stayed in, the critical-error state.
 
     bool inDebugParkLoop_ = false;    // True if BREAKP exception goes to DPL.
+    bool dmRelaxedPriv_ = false;      // True if debug module abstractcs.relaxed priv is set.
 
     bool clearMtvalOnIllInst_ = false;
     bool clearMtvalOnEbreak_ = false;
