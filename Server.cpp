@@ -283,6 +283,8 @@ Server<URV>::pokeCommand(const WhisperMessage& req, WhisperMessage& reply, Hart<
           hart.enablePmamasks(val);
         else if (req.address == WhisperSpecialResource::CoherentIcache)
           hart.setCoherentIcache(val);
+        else if (req.address == WhisperSpecialResource::NapotAdFromAlias)
+          hart.setNapotAdFromAlias(val);
         else
           ok = false;
         if (ok)
@@ -1052,6 +1054,7 @@ specialResourceToStr(uint64_t v)
     case WhisperSpecialResource::ClearTinstLrSc:      return "cleartinstlrsc";
     case WhisperSpecialResource::EnablePmamasks:      return "enablepmamasks";
     case WhisperSpecialResource::CoherentIcache:      return "coherenticache";
+    case WhisperSpecialResource::NapotAdFromAlias:    return "napotadfromalias";
     }
   return "?";
 }

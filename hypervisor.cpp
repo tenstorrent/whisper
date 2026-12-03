@@ -45,6 +45,7 @@ Hart<URV>::execHfence_vvma(const DecodedInst* di)
       return;
     }
 
+  virtMem_.clearNapotSeen();
   auto& vsTlb = virtMem_.vsTlb_;
   auto& stage2Tlb = virtMem_.stage2Tlb_;
 
@@ -106,6 +107,7 @@ Hart<URV>::execHfence_gvma(const DecodedInst* di)
       return;
     }
 
+  virtMem_.clearNapotSeen();
   auto& stage2Tlb = virtMem_.stage2Tlb_;
   auto& vsTlb = virtMem_.vsTlb_;
 

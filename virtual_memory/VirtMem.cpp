@@ -847,6 +847,10 @@ VirtMem::pageTableWalk(uint64_t address, PrivilegeMode privMode, bool read, bool
 	  if (faultOnFirstAccess_)
 	    return traceException(stage1PageFaultType(read, write, exec), exec, walkIx);  // A
 
+	  if (napotAdFromAlias_ and pte.hasNapot() and
+	      napotAliasHasAd<PTE>(pteAddr, pte, write))
+	    break;
+
 	  // Or B
 	  saveUpdatedPte(pteAddr, sizeof(pte.data_), pte.data_);  // For logging
 
@@ -891,6 +895,8 @@ VirtMem::pageTableWalk(uint64_t address, PrivilegeMode privMode, bool read, bool
               walkVec.back().ptes_.back() = orig.data_;  // Update PTE value.
 	  }
 	}
+      if (pte.hasNapot())
+        recordNapotPte(pteAddr, pte.data_);
       break;
     }
 
@@ -1036,6 +1042,10 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
 	  if (faultOnFirstAccess2_ and failCheck)
 	    return traceException(stage2PageFaultType(read, write, exec), forFetch_, walkIx);  // A
 
+	  if (napotAdFromAlias_ and pte.hasNapot() and
+	      napotAliasHasAd<PTE>(pteAddr, pte, write or (dirtyGForVsNonleaf_ and isPteAddr)))
+	    break;
+
 	  // Or B
 	  saveUpdatedPte(pteAddr, sizeof(pte.data_), pte.data_);  // For logging
 
@@ -1076,6 +1086,8 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
               walkVec.back().ptes_.back() = orig.data_;  // Update PTE value.
 	  }
 	}
+      if (pte.hasNapot())
+        recordNapotPte(pteAddr, pte.data_);
       break;
     }
 
@@ -1257,6 +1269,10 @@ VirtMem::stage1PageTableWalk(uint64_t address, PrivilegeMode privMode, bool read
 	  if (faultOnFirstAccess1_)
             return traceException(stage1PageFaultType(read, write, exec), forFetch_, walkIx);  // A
 
+	  if (napotAdFromAlias_ and pte.hasNapot() and
+	      napotAliasHasAd<PTE>(pteAddr, pte, write))
+	    break;
+
 	  // Or B
 	  saveUpdatedPte(pteAddr, sizeof(pte.data_), pte.data_);  // For logging
 
@@ -1306,6 +1322,8 @@ VirtMem::stage1PageTableWalk(uint64_t address, PrivilegeMode privMode, bool read
               walkVec.at(walkIx).ptes_.back() = orig.data_;  // Save PTE value.
 	  }
 	}
+      if (pte.hasNapot())
+        recordNapotPte(pteAddr, pte.data_);
       break;
     }
 
