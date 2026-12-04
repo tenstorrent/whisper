@@ -2189,6 +2189,52 @@ CsRegs<URV>::enableHypervisorMode(bool flag)
 
   triggers_.enableHypervisor(flag);
   updateHidelegMasks();
+  updateMhpmeventHyperInhMasks(flag);
+}
+
+
+template <typename URV>
+void
+CsRegs<URV>::updateMhpmeventHyperInhMasks(bool flag)
+{
+  using CN = CsrNumber;
+
+  if (not cofEnabled_)
+    return;
+
+  // Stored VSINH/VUINH values are retained while masked so that they reappear when
+  // misa.H is set again, as with the write-enable and read gating of the hardware.
+  MhpmeventFields inh{0};
+  inh.bits_.VSINH = 1;
+  inh.bits_.VUINH = 1;
+  URV hyperInh = rv32_ ? URV(inh.value_ >> 32) : URV(inh.value_);
+
+  for (unsigned i = 0; i < mhpmeventCount_; ++i)
+    {
+      auto csr = findCsr(advance(rv32_ ? CN::MHPMEVENT3H : CN::MHPMEVENT3, i));
+      if (not csr)
+        continue;
+
+      URV& savedWrite = mhpmeventHyperInhWriteMask_.at(i);
+      URV& savedPoke = mhpmeventHyperInhPokeMask_.at(i);
+      URV& savedRead = mhpmeventHyperInhReadMask_.at(i);
+      if (flag)
+        {
+          csr->setWriteMask(csr->getWriteMask() | savedWrite);
+          csr->setPokeMask(csr->getPokeMask() | savedPoke);
+          csr->setReadMask(csr->getReadMask() | savedRead);
+          savedWrite = savedPoke = savedRead = 0;
+        }
+      else
+        {
+          savedWrite |= csr->getWriteMask() & hyperInh;
+          savedPoke |= csr->getPokeMask() & hyperInh;
+          savedRead |= csr->getReadMask() & hyperInh;
+          csr->setWriteMask(csr->getWriteMask() & ~hyperInh);
+          csr->setPokeMask(csr->getPokeMask() & ~hyperInh);
+          csr->setReadMask(csr->getReadMask() & ~hyperInh);
+        }
+    }
 }
 
 
@@ -2382,6 +2428,7 @@ void
 CsRegs<URV>::enableSscofpmf(bool flag)
 {
   cofEnabled_ = flag;
+  updateMhpmeventHyperInhMasks(hyperEnabled_);  // Mask VSINH/VUINH if H is off.
 
   auto csrn = CsrNumber::SCOUNTOVF;
   auto csr = findCsr(csrn);
@@ -2396,7 +2443,7 @@ CsRegs<URV>::enableSscofpmf(bool flag)
 
   // MHPMEVENT3H to MHPMEVENT31H exist only with Sscofpmf.
   if (rv32_)
-    for (unsigned i = 0; i < 29; ++i)
+    for (unsigned i = 0; i < mhpmeventCount_; ++i)
       {
         auto hcsr = findCsr(advance(CsrNumber::MHPMEVENT3H, i));
         if (hcsr)

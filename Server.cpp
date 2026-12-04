@@ -283,6 +283,8 @@ Server<URV>::pokeCommand(const WhisperMessage& req, WhisperMessage& reply, Hart<
           hart.enablePmamasks(val);
         else if (req.address == WhisperSpecialResource::CoherentIcache)
           hart.setCoherentIcache(val);
+        else if (req.address == WhisperSpecialResource::NapotAdFromAlias)
+          hart.setNapotAdFromAlias(val);
         else
           ok = false;
         if (ok)
@@ -1052,6 +1054,7 @@ specialResourceToStr(uint64_t v)
     case WhisperSpecialResource::ClearTinstLrSc:      return "cleartinstlrsc";
     case WhisperSpecialResource::EnablePmamasks:      return "enablepmamasks";
     case WhisperSpecialResource::CoherentIcache:      return "coherenticache";
+    case WhisperSpecialResource::NapotAdFromAlias:    return "napotadfromalias";
     }
   return "?";
 }
@@ -1481,9 +1484,13 @@ Server<URV>::interact(const WhisperMessage& msg, WhisperMessage& reply, FILE* tr
 
       case McmDWriteback:
           {
+            // Optional RTL data in buffer, byte mask in value (0 selects all bytes),
+            // resource bit 0 set when the RTL keeps the line cached above the writeback.
             std::vector<uint8_t> data(msg.size);
             for (size_t i = 0; i < msg.size; ++i)
               data.at(i) = msg.buffer.at(i);
+            uint64_t mask = msg.value;
+            bool retained = (msg.resource & 1) != 0;
 
             if (commandLog)
               {
@@ -1493,9 +1500,11 @@ Server<URV>::interact(const WhisperMessage& msg, WhisperMessage& reply, FILE* tr
                   fprintf(commandLog, " 0x");
                 for (unsigned i = data.size(); i > 0; --i)
                   fprintf(commandLog, "%02x", data.at(i-1));
+                if (not data.empty())
+                  fprintf(commandLog, " 0x%" PRIx64 " %d", mask, retained);
                 fprintf(commandLog, "\n");
               }
-            if (not system_.mcmDWriteback(hart, msg.time, msg.address, data))
+            if (not system_.mcmDWriteback(hart, msg.time, msg.address, data, mask, not retained))
               reply.type = Invalid;
           }
 	break;

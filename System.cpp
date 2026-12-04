@@ -1491,11 +1491,12 @@ System<URV>::mcmDEvict(Hart<URV>& hart, uint64_t /*time*/, uint64_t addr)
 
 template <typename URV>
 bool
-System<URV>::mcmDWriteback(Hart<URV>& hart, uint64_t /*time*/, uint64_t addr, const std::vector<uint8_t>& rtlData)
+System<URV>::mcmDWriteback(Hart<URV>& hart, uint64_t /*time*/, uint64_t addr, const std::vector<uint8_t>& rtlData,
+                           uint64_t rtlMask, bool exact)
 {
   if (not mcm_ or not dataCache_)
     return false;
-  return hart.template mcmCacheWriteback<McmMem::Data>(addr, rtlData);
+  return hart.template mcmCacheWriteback<McmMem::Data>(addr, rtlData, rtlMask, exact);
 }
 
 

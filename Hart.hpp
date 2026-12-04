@@ -1516,6 +1516,11 @@ namespace WdRiscv
     uint64_t getTime() const
     { return time_; }
 
+    /// Set the time CSR value. Used by a timing model that drives time from its own clock
+    /// (with autoIncrementTimer(false)).
+    void setTime(uint64_t t)
+    { atomic_ref(time_).store(t, std::memory_order_relaxed); }
+
     /// Return count of traps (exceptions or interrupts) seen by this
     /// hart.
     uint64_t getTrapCount() const
@@ -2253,6 +2258,18 @@ namespace WdRiscv
     /// Return true if the Zvtbase extension is enabled.
     bool isRvzvtbase() const
     { return extensionIsEnabled(RvExtension::Zvtbase); }
+
+    /// Return true if the Zvt8e extension (TEW=8 tile moves, loads, and stores) is enabled.
+    bool isRvzvt8e() const
+    { return extensionIsEnabled(RvExtension::Zvt8e); }
+
+    /// Return true if the Zvt16e extension (TEW=16 tile moves, loads, and stores) is enabled.
+    bool isRvzvt16e() const
+    { return extensionIsEnabled(RvExtension::Zvt16e); }
+
+    /// Return true if the Zvt64e extension (TEW=64 tile moves, loads, and stores) is enabled.
+    bool isRvzvt64e() const
+    { return extensionIsEnabled(RvExtension::Zvt64e); }
 
     /// Return true if the Zvti8i32mm extension (Zvt int8 matrix multiply with int32
     /// accumulators) is enabled.
@@ -3085,12 +3102,13 @@ namespace WdRiscv
 
     /// Writes line into memory.
     template <McmMem C>
-    bool mcmCacheWriteback(uint64_t addr, const std::vector<uint8_t>& rtlData)
+    bool mcmCacheWriteback(uint64_t addr, const std::vector<uint8_t>& rtlData,
+                           uint64_t rtlMask = 0, bool exact = true)
     {
       addr = clearSteeBits(addr);
       static_assert(C == McmMem::Data);
       auto& cache = getMcmCache<C>();
-      return cache.writebackLine(addr, rtlData);
+      return cache.writebackLine(addr, rtlData, rtlMask, exact);
     }
 
     /// Poke given byte if corresponding line is in the cache. Otherwise, no-op.
@@ -3564,6 +3582,11 @@ namespace WdRiscv
     void setCoherentIcache(bool flag)
     { coherentIcache_ = flag; }
 
+    /// If flag is true, a page table walk does not set A/D in a NAPOT leaf PTE when
+    /// another PTE of the same NAPOT range already has them (see VirtMem).
+    void setNapotAdFromAlias(bool flag)
+    { virtMem_.setNapotAdFromAlias(flag); }
+
     /// Support early fetch of opcodes in MCM mode.
     bool mcmDecode(uint64_t tag, uint64_t addr, unsigned size)
     {
@@ -3679,6 +3702,16 @@ namespace WdRiscv
     { return privMode_ == PrivilegeMode::User and virtMode_; }
 
   protected:
+
+    /// Return true if data access (ld/st) of the given physical address is being done in
+    /// debug mode and is exempted from PMP/PMA checks.
+    bool exemptedDebugModeDataAcc(uint64_t pa) const
+    { return inDebugParkLoop() and (isDebugModuleAddr(pa) or dmRelaxedPriv_); }
+
+    /// Return true if the fetch from the given physical address is being done in debug
+    /// mode and is exempted from PMP/PMA checks.
+    bool exemptedDebugModeFetch(uint64_t pa) const
+    { return inDebugParkLoop() and (isParkLoopAddr(pa) or dmRelaxedPriv_); }
 
     /// Support memory consistency model (MCM) instruction cache. Read 2 bytes from the
     /// given address (must be even) into inst. Return true on success.  Return false if
@@ -7109,6 +7142,17 @@ namespace WdRiscv
     void execVtse32(const DecodedInst*);
     void execVtse64(const DecodedInst*);
 
+    /// Return true if tile moves, loads, and stores with the given tile element width
+    /// (in bits) are supported: TEW=32 by Zvtbase, TEW=8 by Zvt8e, TEW=16 by Zvt16e, and
+    /// TEW=64 by Zvt64e.
+    bool isZvtTewSupported(unsigned tewBits) const;
+
+    /// Return true if the given SEW (in bits) and TWIDEN (1, 2, or 4) combination is
+    /// supported by one of the implemented Zvt extensions: 32/1 (Zvtbase), 8/1 (Zvt8e),
+    /// 16/1 (Zvt16e), 64/1 (Zvt64e), 8/4 (Zvti8i32mm, Zvtofp8fmm), and 16/2 (Zvtfp16fmm,
+    /// Zvtbf16fmm). All other combinations are reserved.
+    bool isZvtSewTwidenSupported(unsigned sewBits, unsigned twiden) const;
+
     /// Return true if it is legal to execute a Zvt tile load/store instruction
     /// with the given element width.
     bool isLegalTileLdSt(ElementWidth eew);
@@ -7681,6 +7725,7 @@ namespace WdRiscv
     bool criticalErrorStep_ = false; // The last step entered, or stayed in, the critical-error state.
 
     bool inDebugParkLoop_ = false;    // True if BREAKP exception goes to DPL.
+    bool dmRelaxedPriv_ = false;      // True if debug module abstractcs.relaxed priv is set.
 
     bool clearMtvalOnIllInst_ = false;
     bool clearMtvalOnEbreak_ = false;

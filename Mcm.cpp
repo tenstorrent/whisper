@@ -1403,7 +1403,11 @@ Mcm<URV>::retire(Hart<URV>& hart, uint64_t time, uint64_t tag,
   if (instr->isLoad_)
     {
       ok = commitReadOps(hart, *instr);
-      instr->complete_ = checkLoadComplete(*instr);
+      // Vector loads: commitVecReadOps already set complete_ from the elements Whisper
+      // executed. The scalar check would test physAddr_/size_, which may refer to an element
+      // of a partially executed (trapped) instruction that Whisper has discarded.
+      if (not di.isVector())
+        instr->complete_ = checkLoadComplete(*instr);
     }
 
   if (instr->di_.instId() == InstId::sfence_vma)
@@ -2397,23 +2401,15 @@ Mcm<URV>::determineOpMask(const McmInstr& instr, const MemoryOp& op) const
   if (addr1 == addr2)
     return getMask(addr1, size, op);
 
+  // Page crossing. The two halves may map to the same physical page, so
+  // the mask is made from the byte range of each half.
   unsigned size1 = offsetToNextPage(addr1);
+  assert(size1 < size);
+  unsigned size2 = size - size1;
 
-  if (pageNum(op.pa_) == pageNum(addr1))
-    {
-      assert(size1 < size);
-      return getMask(addr1, size1, op);
-    }
-
-  if (pageNum(op.pa_) == pageNum(addr2))
-    {
-      unsigned size2 = size - size1;
-      unsigned mask = getMask(addr2, size2, op);
-      mask = mask << size1;
-      return mask;
-    }
-
-  return 0;  // no overlap.
+  unsigned mask = getMask(addr1, size1, op);
+  mask |= getMask(addr2, size2, op) << size1;
+  return mask;
 }
 
 
@@ -2454,17 +2450,15 @@ Mcm<URV>::trimMemoryOp(const McmInstr& instr, MemoryOp& op)
     trimOp(op, addr1, size);
   else
     {
+      // Page crossing. The two halves may map to the same physical page, so
+      // the op is trimmed to the half whose byte range it overlaps.
       unsigned size1 = offsetToNextPage(addr1);
-      if (pageNum(op.pa_) == pageNum(addr1))
-	{
-	  assert(size1 < size);
-	  trimOp(op, addr1, size1);
-	}
-      else if (pageNum(op.pa_) == pageNum(addr2))
-	{
-	  unsigned size2 = size - size1;
-	  trimOp(op, addr2, size2);
-	}
+      assert(size1 < size);
+      unsigned size2 = size - size1;
+      if (rangesOverlap(addr1, size1, op.pa_, op.size_))
+	trimOp(op, addr1, size1);
+      else if (rangesOverlap(addr2, size2, op.pa_, op.size_))
+	trimOp(op, addr2, size2);
     }
 }
 
@@ -3544,7 +3538,9 @@ Mcm<URV>::overlaps(const McmInstr& i1, const McmInstr& i2) const
   unsigned size1 = scalar.size_, size2 = 0;
   uint64_t pa1 = scalar.physAddr_, pa2 = scalar.physAddr2_;
 
-  if (pa1 != pa2 and pageNum(pa1) != pageNum(pa2))
+  // physAddr2_ differs from physAddr_ only for a page-crossing access, whose
+  // two halves may map to the same physical page.
+  if (pa1 != pa2)
     {
       size1 = offsetToNextPage(pa1);
       size2 = scalar.size_ - size1;
@@ -5619,7 +5615,9 @@ Mcm<URV>::overlaps(const McmInstr& instr, const std::unordered_set<uint64_t>& ad
     {
       uint64_t pa1 = instr.physAddr_, pa2 = instr.physAddr2_;
       uint64_t size1 = instr.size_, size2 = 0;
-      if (pa1 != pa2 and pageNum(pa1) != pageNum(pa2))
+      // physAddr2_ differs from physAddr_ only for a page-crossing access,
+      // whose two halves may map to the same physical page.
+      if (pa1 != pa2)
 	{
 	  size1 = offsetToNextPage(pa1);
 	  size2 = instr.size_ - size1;
@@ -5996,7 +5994,9 @@ Mcm<URV>::ioPpoChecks(Hart<URV>& hart, const McmInstr& instrB) const
           uint64_t pa1 = instrA.physAddr_, pa2 = instrA.physAddr2_;
           unsigned size1 = instrA.size_;
 
-          if (pageNum(pa1) != pageNum(pa2))
+          // physAddr2_ differs from physAddr_ only for a page-crossing access,
+          // whose two halves may map to the same physical page.
+          if (pa1 != pa2)
             size1 = offsetToNextPage(pa1);
 
           // For each reference byte address of A.

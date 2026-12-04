@@ -15,6 +15,7 @@
 #pragma once
 
 #include <string>
+#include <optional>
 #include <vector>
 #include <cinttypes>
 #include "virtual_memory/VirtMem.hpp"
@@ -1268,10 +1269,14 @@ namespace TT_IOMMU
     /// Helper to translate. Does translation but does not report fault cause on fail,
     /// instead, it sets cause and dtf to DC.tc.DTF.
     /// If a PDT guest fault occurs, pdtFaultGpa and pdtFaultIsImplicit are set.
+    /// On success, pa is always the SPA. For a PCIe ATS request with DC.tc.T2GPA=1, the
+    /// GPA that the completion must return is stored in t2gpa (if non-null); the caller
+    /// is responsible for any PMP/PMA checks (on the SPA) and for returning the GPA.
     bool translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause,
                     bool& dtf, uint64_t& pdtFaultGpa, bool& pdtFaultIsImplicit,
                     PteAttribs* attribs = nullptr, AtsMsiInfo* msiInfo = nullptr,
-                    std::vector<PbmtInfo>* pbmtInfo = nullptr);
+                    std::vector<PbmtInfo>* pbmtInfo = nullptr,
+                    std::optional<uint64_t>* t2gpa = nullptr);
 
     /// Return true if given device context is mis-configured. See section 2.1.4 of IOMMMU
     /// spec.

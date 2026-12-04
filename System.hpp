@@ -409,9 +409,13 @@ namespace WdRiscv
     /// Initiate an eviction of a line from the data cache.
     bool mcmDEvict(Hart<URV>& hart, uint64_t time, uint64_t addr);
 
-    /// Initiate a writeback of a line from the data cache. If data
-    /// written back does not match RTL, we raise an error.
-    bool mcmDWriteback(Hart<URV>& hart, uint64_t time, uint64_t addr, const std::vector<uint8_t>& rtlData);
+    /// Initiate a writeback of a line from the data cache. If rtlData is
+    /// given, memory receives the RTL data for the bytes selected by rtlMask
+    /// (0 selects all) and an error is raised if that data does not match
+    /// the cached line: exactly when exact is set, otherwise against the
+    /// values the line held since it was last fetched or written back.
+    bool mcmDWriteback(Hart<URV>& hart, uint64_t time, uint64_t addr, const std::vector<uint8_t>& rtlData,
+                       uint64_t rtlMask = 0, bool exact = true);
 
     /// Initiate an instruction retire.
     bool mcmRetire(Hart<URV>& hart, uint64_t time, uint64_t tag,

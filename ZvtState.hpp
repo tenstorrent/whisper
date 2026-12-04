@@ -92,14 +92,14 @@ namespace WdRiscv
         {
         case 8:
           ptile = tile;
-          minor = (row % 4) * 4 + (col % 4);
-          major = (row / 4) * (te / 4) + (col / 4);
+          minor = (2 * (row / (te / 2)) + (row % 2)) * 4 + (col % 4);
+          major = ((row / 2) % (te / 4)) * (te / 4) + (col / 4);
           break;
 
         case 16:
-          ptile = tile + ((row & 2) >> 1);
+          ptile = tile + (row / (te / 2));
           minor = (row % 2) * 4 + (col % 2) * 2 + ((col / 2) % 2) * 8;
-          major = (row / 4) * (te / 4) + (col / 4);
+          major = ((row / 2) % (te / 4)) * (te / 4) + (col / 4);
           break;
 
         case 32:
@@ -218,7 +218,9 @@ namespace WdRiscv
 
     /// Set kmx to the KMAX value corresponding to the given SEW (in bits) and TWIDEN
     /// (1, 2, or 4; not the encoded MTWIDEN field) returning true if the combination is
-    /// supported. Return false otherwise leaving kmx unmodified. TEW is SEW*TWIDEN.
+    /// supported. Return false otherwise leaving kmx unmodified. TEW is SEW*TWIDEN. The
+    /// combinations 8/2, 16/4, and 32/2 are reserved (the spec lists their KMAX but marks
+    /// them reserved) and are reported as unsupported.
     static bool kmax(unsigned sewBits, unsigned twiden, unsigned& kmx)
     {
       switch (sewBits * twiden)   // TEW
@@ -228,7 +230,6 @@ namespace WdRiscv
           return false;
 
         case 16:
-          if (sewBits == 8  and twiden == 2) { kmx = 4; return true; }
           if (sewBits == 16 and twiden == 1) { kmx = 2; return true; }
           return false;
 
@@ -239,8 +240,6 @@ namespace WdRiscv
           return false;
 
         case 64:
-          if (sewBits == 16 and twiden == 4) { kmx = 2; return true; }
-          if (sewBits == 32 and twiden == 2) { kmx = 1; return true; }
           if (sewBits == 64 and twiden == 1) { kmx = 1; return true; }
           return false;
 

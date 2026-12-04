@@ -2169,6 +2169,10 @@ namespace WdRiscv
     /// bot MVIEN and MIDELEG are zero.
     void updateHidelegMasks();
 
+    /// Make MHPMEVENT.VSINH/VUINH (MHPMEVENTH in RV32) read-only zero when the
+    /// hypervisor is disabled, and restore their masks when it is re-enabled.
+    void updateMhpmeventHyperInhMasks(bool flag);
+
     /// Adjust the value of TIME/TIMEH by adding the time delta in
     /// virtual mode.
     URV adjustTimeValue(CsrNumber csrn, URV value, bool virtMode) const;
@@ -3295,6 +3299,15 @@ namespace WdRiscv
 
     bool rv32_ = sizeof(URV) == 4;  // True if in RV32 (false if in RV64).
 
+    // Number of programmable event selectors: MHPMEVENT3 to MHPMEVENT31.
+    static constexpr unsigned mhpmeventCount_ = 29;
+
+    // VSINH/VUINH bits removed from the MHPMEVENT (MHPMEVENTH in RV32) write/poke/read
+    // masks while the hypervisor is disabled; the stored field values are retained.
+    std::array<URV, mhpmeventCount_> mhpmeventHyperInhWriteMask_{};
+    std::array<URV, mhpmeventCount_> mhpmeventHyperInhPokeMask_{};
+    std::array<URV, mhpmeventCount_> mhpmeventHyperInhReadMask_{};
+
     bool hasPerfEventSet_ = false;  // True if perf events defiend in perfEventSet_.
 
     bool mdseacLocked_ = false;   // Once written, MDSEAC persists until MDEAU is written.
@@ -3304,6 +3317,7 @@ namespace WdRiscv
     bool hyperEnabled_ = false;   // Hypervisor
     bool sstcEnabled_ = false;    // Supervisor time compare
     bool cofEnabled_ = false;     // Counter overflow
+
     bool stateenOn_ = false;      // Mstateen extension.
     bool sdtrigOn_ = false;       // Stdtrig (debug triggers) extension.
     bool mscontextOn_ = false;    // mscontext alias of scontext (debug spec 5.7.10).
