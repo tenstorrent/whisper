@@ -848,6 +848,11 @@ namespace WdRiscv
     void keepReservationOnScException(bool flag)
     { keepReservOnScException_ = flag; }
 
+    /// If flag is true, a page table walk (implicit access to a PTE) that targets an
+    /// IO region faults. Otherwise PTEs in IO regions are accessed normally.
+    void configNoPtesInIo(bool flag)
+    { noPtesInIo_ = flag; }
+
     /// Get the values of the three components of the given debug
     /// trigger. Return true on success and false if trigger is out of
     /// bounds.
@@ -7970,6 +7975,9 @@ namespace WdRiscv
     bool traceCacheOn_ = false;          // Generate a trace of cache line accesses when true.
     bool addrTrigsReportEa_ = false;
     bool bbl_ = false;                   // Temporary: Enable Babylon PMA spec.
+
+    bool noPtesInIo_ = false;            // If true fault on translation process
+                                         // accessing PTEs in IO regions.
 
     // For lockless handling of MIP. We assume the software won't
     // trigger multiple interrupts while handling. To be cleared when

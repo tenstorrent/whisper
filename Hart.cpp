@@ -353,7 +353,7 @@ Hart<URV>::setupVirtMemCallbacks()
       }
 
     auto pma = pmaMgr_.accessPma(addr);
-    if (not pma.isRead())
+    if (not pma.isRead() or  (noPtesInIo_ and pma.isIo()))
       return false;
 
     // Proceed with normal memory read based on size.

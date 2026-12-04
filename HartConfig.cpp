@@ -2799,6 +2799,14 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       hart.keepReservationOnScException(flag);
     }
 
+  // Fault page table walks that access PTEs in IO regions.
+  tag = "no_ptes_in_io_regions";
+  if (config_ -> contains(tag))
+    {
+      getJsonBoolean(tag, config_ ->at(tag), flag) or errors++;
+      hart.configNoPtesInIo(flag);
+    }
+
   // Enable performance counters.
   tag = "enable_performance_counters";
   if (config_ -> contains(tag))
