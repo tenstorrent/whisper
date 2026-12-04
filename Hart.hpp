@@ -3102,12 +3102,13 @@ namespace WdRiscv
 
     /// Writes line into memory.
     template <McmMem C>
-    bool mcmCacheWriteback(uint64_t addr, const std::vector<uint8_t>& rtlData)
+    bool mcmCacheWriteback(uint64_t addr, const std::vector<uint8_t>& rtlData,
+                           uint64_t rtlMask = 0, bool exact = true)
     {
       addr = clearSteeBits(addr);
       static_assert(C == McmMem::Data);
       auto& cache = getMcmCache<C>();
-      return cache.writebackLine(addr, rtlData);
+      return cache.writebackLine(addr, rtlData, rtlMask, exact);
     }
 
     /// Poke given byte if corresponding line is in the cache. Otherwise, no-op.
