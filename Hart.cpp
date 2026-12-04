@@ -747,6 +747,9 @@ Hart<URV>::processExtensions(bool verbose)
   enableExtension(RvExtension::Zvfwbdota16bf, isa_.isEnabled(RvExtension::Zvfwbdota16bf));
 
   enableExtension(RvExtension::Zvtbase, isa_.isEnabled(RvExtension::Zvtbase));
+  enableExtension(RvExtension::Zvt8e, isa_.isEnabled(RvExtension::Zvt8e));
+  enableExtension(RvExtension::Zvt16e, isa_.isEnabled(RvExtension::Zvt16e));
+  enableExtension(RvExtension::Zvt64e, isa_.isEnabled(RvExtension::Zvt64e));
   enableExtension(RvExtension::Zvti8i32mm, isa_.isEnabled(RvExtension::Zvti8i32mm));
   enableExtension(RvExtension::Zvtofp8fmm, isa_.isEnabled(RvExtension::Zvtofp8fmm));
   enableExtension(RvExtension::Zvtfp16fmm, isa_.isEnabled(RvExtension::Zvtfp16fmm));
@@ -2137,7 +2140,7 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isRead()  or  (virtMem_.isExecForRead() and not pmp.isExec()))
-          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+          if (not exemptedDebugModeDataAcc(pa))
             return EC::LOAD_ACC_FAULT;
       }
 
@@ -2155,7 +2158,7 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isRead() or (virtMem_.isExecForRead() and not pma.isExec()))
-      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+      if (not exemptedDebugModeDataAcc(pa))
         return EC::LOAD_ACC_FAULT;
 
     if (misal)
@@ -3329,7 +3332,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa, 2).isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+    if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   if (steeEnabled_)
@@ -3349,7 +3352,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   // Check PMA and trap on missing exec permission unless in debug mode program buffer.
   auto pma = pmaMgr_.accessPma(pa);
   if (not pma.isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa))
+    if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
   bool wordAligned = (pa & 3) == 0;
@@ -3416,7 +3419,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
   if (pmpEnabled_ and not pmpMgr_.accessPmp(privilegeMode(), pa2, 2).isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+    if (not exemptedDebugModeFetch(pa2))
       {
         va += 2; // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
@@ -3441,7 +3444,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
 
   auto pma2 = pmaMgr_.accessPma(pa2);
   if (not pma2.isExec())
-    if (not inDebugParkLoop() or not isParkLoopAddr(pa2))
+    if (not exemptedDebugModeFetch(pa2))
       {
         va += 2;  // To report faulting portion of fetch.
         return ExceptionCause::INST_ACC_FAULT;
@@ -3721,7 +3724,7 @@ isGpaTrap(unsigned causeCode)
 template <typename URV>
 uint32_t
 Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeCode,
-                          URV info, uint64_t info2) const
+                          URV info, uint64_t /*info2*/) const
 {
   using EC = ExceptionCause;
 
@@ -3746,13 +3749,28 @@ Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeC
       break;
     }
 
+  // Standard transformations are defined only for exceptions arising from explicit memory
+  // accesses: an access fault on a PTE read or A/D update of the page table walk is not one.
+  if ((cause == EC::LOAD_ACC_FAULT or cause == EC::STORE_ACC_FAULT) and
+      virtMem_.implicitAccessFault())
+    return 0;
+
   // Implicit accesses for VS-stage address translation generate a pseudocode.
   if (isGpaTrap(causeCode))
     {
       bool s1ImplicitWrite = false;
-      // FIXME: info2 should be checked non-zero first
-      if (virtMem_.s1ImplAccTrap(s1ImplicitWrite) and info2)
+      if (virtMem_.s1ImplAccTrap(s1ImplicitWrite))
         {
+#if 0
+          // This is allowed but is not mandatory.
+
+          // Implicit access: a standard transformation is never allowed. Use the
+          // pseudoinstruction only if a nonzero value goes to MTVAL2/HTVAL (GPA >> 2),
+          // otherwise write zero.
+          if ((info2 >> 2) == 0)
+            return 0;
+#endif
+
           /// From Table 8.12 of privileged spec.
           if constexpr (sizeof(URV) == 4)
             return 0x2000 | (uint32_t(s1ImplicitWrite) << 5);
@@ -3918,6 +3936,7 @@ Hart<URV>::initiateTrap(const DecodedInst* di, bool interrupt,
   bool dataVirt = hyperLs_ or (ldStVirt and ldStPm != PM::Machine);
 
   uint32_t tinst = isRvh()? createTrapInst(di, interrupt, cause, info, info2) : 0;
+  virtMem_.clearImplicitAccessFault();  // Consumed by createTrapInst.
 
   setPrivilegeMode(nextMode);
   setVirtualMode(nextVirt);
@@ -4890,7 +4909,10 @@ Hart<URV>::syncPmamgrToPmacfg()
       Pma pma;
       uint64_t mask = 0, low = 0, high = 0;
       if (pmaMgr_.unpackPmacfg(cfgVal, low, high, mask, pma))
-        pmaMgr_.setRegionPma(i, pma);
+        {
+          pmaMgr_.setRegionPma(i, pma);
+          pmaMgr_.updateMemMappedAttrib(i);
+        }
 
       auto maskNum = csRegs_.advance(CN::PMAMASK0, i);
       processPmamaskChange(maskNum);
@@ -4919,7 +4941,10 @@ Hart<URV>::syncPmamgrToPmacfg()
       Pma pma;
       uint64_t mask = 0, low = 0, high = 0;
       if (pmaMgr_.unpackPmacfg(cfgVal, low, high, mask, pma))
-        pmaMgr_.setRegionPma(i, pma);
+        {
+          pmaMgr_.setRegionPma(i, pma);
+          pmaMgr_.updateMemMappedAttrib(i);
+        }
 
       processPmamaskChange(CN::MIREG2);
     }
@@ -14786,7 +14811,7 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       {
         auto pmp = pmpMgr_.accessPmp(pm, pa, size);
         if (not pmp.isWrite())
-          if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+          if (not exemptedDebugModeDataAcc(pa))
             return EC::STORE_ACC_FAULT;
       }
 
@@ -14802,7 +14827,7 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
     pma = accessPma(pa);
     pma = overridePmaWithPbmt(pma, lower ? pbmt1 : pbmt2);
     if (not pma.isWrite())
-      if (not inDebugParkLoop() or not isDebugModuleAddr(pa))
+      if (not exemptedDebugModeDataAcc(pa))
         return EC::STORE_ACC_FAULT;
 
     if (misal)

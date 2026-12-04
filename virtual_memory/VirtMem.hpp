@@ -17,6 +17,7 @@
 #include <iosfwd>
 #include <functional>
 #include <array>
+#include <unordered_map>
 #include "trapEnums.hpp"
 #include "Tlb.hpp"
 #include "Pte.hpp"
@@ -147,6 +148,7 @@ namespace WdRiscv
       setVsAsid(asid);
       setVsRootPage(rootPageNum);
       setVsSum(sum);
+      clearNapotSeen();
     }
 
     /// Configure the second stage of 2-stage translation. This is typically called at
@@ -157,6 +159,7 @@ namespace WdRiscv
       setStage2Mode(mode);
       setVmid(vmid);
       setStage2RootPage(rootPageNum);
+      clearNapotSeen();
     }
 
     /// Set number of TLB entries.
@@ -676,6 +679,17 @@ namespace WdRiscv
     /// Return true if last translation had a fault in translation caused by
     /// a stage 1 implicit access and false otherwise. Sets flag if attempted to update A/D bits
     /// on last stage 1 translation. This is necessary to properly write mtinst/htinst.
+    /// Return true if the last translation failed with an access fault on an implicit
+    /// access of the page table walk (PTE read or A/D update) as opposed to an access
+    /// fault on the explicit access. Standard xtinst transformations apply only to
+    /// explicit accesses.
+    bool implicitAccessFault() const
+    { return implAccFault_; }
+
+    /// Clear the implicit-access-fault indication (after a trap has consumed it).
+    void clearImplicitAccessFault()
+    { implAccFault_ = false; }
+
     bool s1ImplAccTrap(bool& s1ImplicitWrite) const
     {
       s1ImplicitWrite = s1ADUpdate_;
@@ -829,6 +843,7 @@ namespace WdRiscv
     {
       for (auto& e : pteCache_)
         e.addr = ~uint64_t(0);
+      clearNapotSeen();
     }
 
     /// Enable/disable the PTE cache (and flush it). Disabled for multi-hart
@@ -1107,6 +1122,58 @@ namespace WdRiscv
       return true;
     }
 
+    /// Return true if a walk of this hart, since the last translation fence, read a
+    /// PTE other than the one at pteAddr in the same 64 KiB NAPOT range, with the
+    /// same PPN and attributes as pte, A set and, if needDirty, D set.
+    template <typename PTE>
+    bool napotAliasHasAd(uint64_t pteAddr, const PTE& pte, bool needDirty) const
+    {
+      constexpr uint64_t count = 16;  // Only napot_bits == 4 (64 KiB) is defined.
+      const uint64_t pteSize = PTE::size();
+      uint64_t base = pteAddr & ~(count*pteSize - 1);
+      for (uint64_t i = 0; i < count; ++i)
+        {
+          uint64_t addr = base + i*pteSize;
+          if (addr == pteAddr)
+            continue;
+          auto iter = napotSeen_.find(addr);
+          if (iter == napotSeen_.end())
+            continue;
+          PTE alias(0);
+          alias.data_ = iter->second;
+          if (alias.read() != pte.read() or alias.write() != pte.write() or
+              alias.exec() != pte.exec() or alias.user() != pte.user() or
+              alias.pbmt() != pte.pbmt() or (alias.ppn() | 0xf) != (pte.ppn() | 0xf))
+            continue;
+          if (alias.accessed() and (not needDirty or alias.dirty()))
+            return true;
+        }
+      return false;
+    }
+
+    /// Remember the value of a NAPOT leaf PTE read (and possibly updated) by a walk.
+    void recordNapotPte(uint64_t pteAddr, uint64_t value)
+    {
+      if (napotAdFromAlias_)
+        napotSeen_[pteAddr] = value;
+    }
+
+    /// Forget the NAPOT leaf PTEs read since the last translation fence.
+    void clearNapotSeen()
+    { napotSeen_.clear(); }
+
+    /// Svnapot allows a hart to use a translation cached from any PTE of a NAPOT
+    /// range it has read, so an access may complete without setting A/D in the PTE
+    /// selected by the address. If flag is true, the walk does not set A/D in a NAPOT
+    /// leaf PTE when this hart read another PTE of the range with them set since the
+    /// last translation fence; an A/D update made by the implementation must then be
+    /// supplied externally (e.g. by a memory poke).
+    void setNapotAdFromAlias(bool flag)
+    {
+      napotAdFromAlias_ = flag;
+      napotSeen_.clear();
+    }
+
     /// Enable speculatively marking G-stage page tables dirty for non-leaf
     /// PTEs.
     void enableDirtyGForVsNonleaf(bool flag)
@@ -1114,6 +1181,16 @@ namespace WdRiscv
 
     /// In trace mode, record the cause of the exception in the walk data.  Return the
     /// exception cause.
+    /// Return the access fault for a failed implicit access of a page table walk (PTE read
+    /// or A/D update) and remember that the fault is not on the explicit access.
+    ExceptionCause implicitAccessFault(bool read, bool /*write*/, bool exec)
+    {
+      implAccFault_ = true;
+      if (exec)  return ExceptionCause::INST_ACC_FAULT;
+      if (read)  return ExceptionCause::LOAD_ACC_FAULT;
+      return ExceptionCause::STORE_ACC_FAULT;
+    }
+
     ExceptionCause traceException(ExceptionCause cause, bool exec, size_t walkIx)
     {
       if (trace_)
@@ -1177,6 +1254,8 @@ namespace WdRiscv
     bool faultOnFirstAccess2_ = true;    // For stage2
     bool accessDirtyCheck_ = true;  // To be able to suppress AD check
     bool dirtyGForVsNonleaf_ = false;
+    bool napotAdFromAlias_ = false;
+    std::unordered_map<uint64_t, uint64_t> napotSeen_;  // NAPOT leaf PTE addr -> value read.
 
     bool xForR_ = false;   // True for hlvx.hu and hlvx.wu instructions: use exec for read
     bool ssMode_ = false;  // True if shadow stack instruction.
@@ -1200,6 +1279,7 @@ namespace WdRiscv
 
     // Extra trap information
     bool s1ImplAccTrap_ = false;
+    bool implAccFault_ = false;  // Access fault on a page table walk implicit access.
     bool s1ADUpdate_ = false;
     uint64_t s1Gpa_ = 0;         // Output of stage1 (guest physical address).
 

@@ -1538,7 +1538,15 @@ Zvabd, Smdbltrp, Ssdbltrp, Zibi, Zabha, Zalasr, Zilx, Svvptc, Zilsd, Zclsd, Zvfb
 Smcsps, Sscsps, Smip, Ssip, Smijt, Ssijt, Smehv, Ssehv, Smnip, Ssnip,
 Smidctrl, Ssidctrl, Smcdeleg, Smcsrind, Sscsrind, Smcntrpmf, Smepmp, Zvqwdota8i,
 Zvqwbdota8i, Zvqwdota16i, Zvqwbdota16i, Zvfbdota32f, Zvfwdota16bf, Zvfqwdota8f,
-Zvfqwbdota8f, Zvfwbdota16bf, Svrsw60t59b
+Zvfqwbdota8f, Zvfwbdota16bf, Svrsw60t59b, Zvtbase, Zvt8e, Zvt16e, Zvt64e, Zvti8i32mm,
+Zvtofp8fmm, Zvtfp16fmm, Zvtbf16fmm, Zvtfmm, Zvtdmm
+
+The Zvt (matrix multiply) extensions follow version 0.5 of the Zvt specification. Zvt8e,
+Zvt16e, and Zvt64e (TEW=8, 16, and 64 tile moves, loads, and stores) require Zvtbase. Each
+computational extension requires Zvtbase and the tile moves/loads/stores of its
+multiplicand width: Zvti8i32mm and Zvtofp8fmm require Zvt8e, Zvtfp16fmm and Zvtbf16fmm
+require Zvt16e, Zvtdmm requires Zvt64e. A SEW/TWIDEN combination that is not supported by
+any enabled Zvt extension sets vtype.vill when configured with msetmtype[i].
 
 An extension is active if it is in the ISA string (--isa command line option or value of
 the "isa" tag in the configuraion file) and if it is not inhibited by a run-time control.

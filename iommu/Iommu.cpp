@@ -1646,11 +1646,19 @@ Iommu::translate(const IommuRequest& req, uint64_t& pa, unsigned& cause,
   uint64_t pdtFaultGpa = 0;
   bool pdtFaultIsImplicit = false;
 
+  // With DC.tc.T2GPA=1 an ATS translation returns the GPA, but PMP/PMA checks apply to the
+  // SPA, which is what translate_ leaves in pa.
+  std::optional<uint64_t> t2gpa;
+  auto returnGpaIfT2gpa = [&] () { if (t2gpa) pa = *t2gpa; };
+
   if (translate_(req, pa, cause, dtf, pdtFaultGpa, pdtFaultIsImplicit, attribs, msiInfo,
-                 pbmtInfo))
+                 pbmtInfo, &t2gpa))
     {
       if (not params_.reportExplicitPmpViolation)
-        return true;
+        {
+          returnGpaIfT2gpa();
+          return true;
+        }
 
       if ((req.isAtsExec() or req.isExec()) and not (isPmpExecutable(pa) and isPmaExecutable(pa)))
         cause = 1; // instruction access fault
@@ -1659,7 +1667,10 @@ Iommu::translate(const IommuRequest& req, uint64_t& pa, unsigned& cause,
       else if (req.isWrite() and not (isPmpWritable(pa) and isPmaWritable(pa)))
         cause = 7; // store/amo access fault
       else
-        return true;
+        {
+          returnGpaIfT2gpa();
+          return true;
+        }
 
       // A PCIe ATS translation request does not access the translated address, so PMA/PMP
       // checks are not faults: the translation succeeds with no access permissions.
@@ -1668,6 +1679,7 @@ Iommu::translate(const IommuRequest& req, uint64_t& pa, unsigned& cause,
           cause = 0;
           if (attribs)
             attribs->read = attribs->write = attribs->exec = false;
+          returnGpaIfT2gpa();
           return true;
         }
 
@@ -1826,7 +1838,7 @@ bool
 Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& dtf,
                   uint64_t& pdtFaultGpa, bool& pdtFaultIsImplicit,
                   PteAttribs* attribs, AtsMsiInfo* msiInfo,
-                  std::vector<PbmtInfo>* pbmtInfo)
+                  std::vector<PbmtInfo>* pbmtInfo, std::optional<uint64_t>* t2gpa)
 {
   deviceDirWalk_.clear();
   processDirWalk_.clear();
@@ -2127,8 +2139,8 @@ Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& 
           // the device's later Translated requests carry this GPA and are re-translated.
           // This mirrors the non-MSI path below, whose early return here would otherwise
           // skip.
-          if (req.isAts() and dc.t2gpa())
-            pa = gpa;
+          if (req.isAts() and dc.t2gpa() and t2gpa)
+            *t2gpa = gpa;   // pa stays the SPA: the caller checks PMP/PMA on it.
 
           // No explicit stage2 will be done. Remove stage1 gpa from the pbmtInfo vec.
           if (pbmtInfo and not pbmtInfo->empty() and not s1Bare)
@@ -2173,8 +2185,8 @@ Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& 
   // the GPA (the first-stage result) rather than the SPA. The second stage above still ran
   // to validate the GPA->SPA mapping; the device's later Translated requests carry this GPA
   // and are second-stage translated to the SPA.
-  if (req.isAts() and dc.t2gpa())
-    pa = gpa;
+  if (req.isAts() and dc.t2gpa() and t2gpa)
+    *t2gpa = gpa;   // pa stays the SPA: the caller checks PMP/PMA on it.
 
   // 20. Translation process is complete
   return true;
