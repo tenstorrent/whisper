@@ -10053,6 +10053,14 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
       mstatus.setInitialValue(mf.value_);
     }
 
+  // MSTATUS.SPELP pokeable or read-only-zero depending on Zicfilp and S extensions.
+  {
+    auto& mstatus = regs_.at(size_t(CN::MSTATUS));
+    MstatusFields<URV> mf{mstatus.getPokeMask()};
+    mf.bits_.SPELP = zicfilp and super;
+    mstatus.setPokeMask(mf.value_);
+  }
+
   // MSTATUS.SDT (bit 24 in both rv32 and rv64) pokeable or read-only-zero depending on
   // Ssdbltrp extension.
   {
