@@ -12590,7 +12590,7 @@ Hart<URV>::execJalr(const DecodedInst* di)
       lastBranchTaken_ = true;
       if (isRvZicfilp())
         {
-          if (isLandingPadEnabled(privilegeMode(), virtMode()))
+          if (isLandingPadEnabled(privilegeMode(), virtMode()) and not debugMode_)
             setElp((di->op1() != 1) and (di->op1() != 5) and (di->op1() != 7));
         }
     }
