@@ -4293,7 +4293,7 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
   //   JTBASE   = xijt[XLEN-1:6] << 6          (64-byte aligned base)
   //   SHAMT    = xijt[1:0]                    (additional left-shift on offset)
   //   vtoffset = SIID (signed, two's complement)
-  //   entry    = M[JTBASE + (vtoffset << (SHAMT + 2))]   XLEN-bit read
+  //   entry    = M[JTBASE + (vtoffset << (SHAMT + log2(XLEN/8)))]   XLEN-bit read
   //   VEN      = entry & 1                    (vectoring-enable bit)
   //   if VEN: PC = entry & JTMASK             (JTMASK = ~1 if IALIGN=16 else ~3)
   //   else:   PC = xtvec[XLEN-1:2]<<2         (fall back to common dispatcher)
@@ -4320,9 +4320,8 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
   else
     vtoffset = -SRV(cause);
 
-  URV regSize = isRv64() ? 8 : 4;
-  // Sign-extended shift of vtoffset by (shamt + 2).
-  URV byteOffset = URV(SRV(vtoffset) << SRV(shamt + 2));
+  unsigned log2EntrySize = isRv64() ? 3 : 2;
+  URV byteOffset = URV(SRV(vtoffset) << SRV(shamt + log2EntrySize));
   URV vaddr = jtbase + byteOffset;
 
   // Per spec, the table access is a *read* at handler-mode privilege (load
@@ -4382,8 +4381,6 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
           return true;
         }
     }
-
-  (void) regSize;
 
   if (isRvsmdbltrp())
     {
