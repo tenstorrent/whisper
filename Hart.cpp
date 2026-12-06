@@ -5730,8 +5730,8 @@ Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
     }
 
   // Change the default values of the poke (implemened bits) and write masks of the CSRs
-  // based on the extensions in the isa string. The masks may later be changed by the CSR
-  // configurations in the user config file (e.g. whisper.json).
+  // based on the extensions in the isa string. This runs after the CSR configurations of the
+  // user config file (e.g. whisper.json) are applied, and overrides them for these bits.
   csRegs_.setDefaultMasks(isa_);
 
   // MSTATUS.SUM, MXR and TVM are read-only zero if SATP.MODE is read-only zero (only
