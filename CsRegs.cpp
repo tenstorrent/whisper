@@ -2187,6 +2187,7 @@ CsRegs<URV>::enableHypervisorMode(bool flag)
   enableSsqosid(ssqosidOn_);   // To activate/deactivate SRMCFG.
   enableSsctr(ssctrOn_);       // To activate/deactivate VSCTRCTL.
   updateMtval2();              // To activate/deactivate MTVAL2.
+  updateVsstatusSdt();         // VSSTATUS.SDT depends on H.
 
   triggers_.enableHypervisor(flag);
   updateHidelegMasks();
@@ -2287,8 +2288,6 @@ template <typename URV>
 void
 CsRegs<URV>::enableSsdbltrp(bool flag)
 {
-  if (flag and ssdbltrpOn_)
-    return;  // Already enabled.
   ssdbltrpOn_ = flag;
 
   // MENVCFG.DTE exists only if Ssdbltrp is implemented (machine.adoc §menvcfg).
