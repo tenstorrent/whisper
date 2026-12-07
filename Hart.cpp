@@ -353,7 +353,7 @@ Hart<URV>::setupVirtMemCallbacks()
       }
 
     auto pma = pmaMgr_.accessPma(addr);
-    if (not pma.isRead())
+    if (not pma.isRead() or  (noPtesInIo_ and pma.isIo()))
       return false;
 
     // Proceed with normal memory read based on size.
@@ -4293,7 +4293,7 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
   //   JTBASE   = xijt[XLEN-1:6] << 6          (64-byte aligned base)
   //   SHAMT    = xijt[1:0]                    (additional left-shift on offset)
   //   vtoffset = SIID (signed, two's complement)
-  //   entry    = M[JTBASE + (vtoffset << (SHAMT + 2))]   XLEN-bit read
+  //   entry    = M[JTBASE + (vtoffset << (SHAMT + log2(XLEN/8)))]   XLEN-bit read
   //   VEN      = entry & 1                    (vectoring-enable bit)
   //   if VEN: PC = entry & JTMASK             (JTMASK = ~1 if IALIGN=16 else ~3)
   //   else:   PC = xtvec[XLEN-1:2]<<2         (fall back to common dispatcher)
@@ -4320,9 +4320,8 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
   else
     vtoffset = -SRV(cause);
 
-  URV regSize = isRv64() ? 8 : 4;
-  // Sign-extended shift of vtoffset by (shamt + 2).
-  URV byteOffset = URV(SRV(vtoffset) << SRV(shamt + 2));
+  unsigned log2EntrySize = isRv64() ? 3 : 2;
+  URV byteOffset = URV(SRV(vtoffset) << SRV(shamt + log2EntrySize));
   URV vaddr = jtbase + byteOffset;
 
   // Per spec, the table access is a *read* at handler-mode privilege (load
@@ -4382,8 +4381,6 @@ Hart<URV>::getTableVectoredTrapPc(URV base, bool interrupt, URV cause,
           return true;
         }
     }
-
-  (void) regSize;
 
   if (isRvsmdbltrp())
     {
@@ -5730,8 +5727,8 @@ Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
     }
 
   // Change the default values of the poke (implemened bits) and write masks of the CSRs
-  // based on the extensions in the isa string. The masks may later be changed by the CSR
-  // configurations in the user config file (e.g. whisper.json).
+  // based on the extensions in the isa string. This runs after the CSR configurations of the
+  // user config file (e.g. whisper.json) are applied, and overrides them for these bits.
   csRegs_.setDefaultMasks(isa_);
 
   // MSTATUS.SUM, MXR and TVM are read-only zero if SATP.MODE is read-only zero (only
@@ -12590,7 +12587,7 @@ Hart<URV>::execJalr(const DecodedInst* di)
       lastBranchTaken_ = true;
       if (isRvZicfilp())
         {
-          if (isLandingPadEnabled(privilegeMode(), virtMode()))
+          if (isLandingPadEnabled(privilegeMode(), virtMode()) and not debugMode_)
             setElp((di->op1() != 1) and (di->op1() != 5) and (di->op1() != 7));
         }
     }

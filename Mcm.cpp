@@ -4556,8 +4556,12 @@ Mcm<URV>::ppoRule4(Hart<URV>& hart, const McmInstr& instrB) const
 
 	  Pma predPma = hart.getPma(aOp.pa_);
 
-	  if (not (predRead and aOp.isRead_)
-	      and not (predWrite and not aOp.isRead_)
+	  // The R/W bits of a fence order memory (non-I/O) accesses only, unless FIOM
+	  // is on. I/O accesses are ordered by the I/O bits (RVWMO A.4.2).
+	  bool predMemDomain = fenceOrdersIo or not predPma.isIo();
+
+	  if (not (predRead and aOp.isRead_ and predMemDomain)
+	      and not (predWrite and not aOp.isRead_ and predMemDomain)
 	      and not (predIn and aOp.isRead_ and predPma.isIo())
 	      and not (predOut and not aOp.isRead_ and predPma.isIo()))
 	    continue;
@@ -4569,8 +4573,10 @@ Mcm<URV>::ppoRule4(Hart<URV>& hart, const McmInstr& instrB) const
               if (bOpTime > predTime)
                 continue;
 
-              if (not (succRead and bOp.isRead_)
-                  and not (succWrite and not bOp.isRead_)
+              bool succMemDomain = fenceOrdersIo or not succPma.isIo();
+
+              if (not (succRead and bOp.isRead_ and succMemDomain)
+                  and not (succWrite and not bOp.isRead_ and succMemDomain)
                   and not (succIn and bOp.isRead_ and succPma.isIo())
                   and not (succOut and not bOp.isRead_ and succPma.isIo()))
                 continue;
@@ -4766,7 +4772,9 @@ Mcm<URV>::ppoRule4Drained(Hart<URV>& hart, const McmInstr& instrA) const
               const auto& fdi = fence.di_;
               bool fiom = isFiomOn(hart, fence);
 
-              bool predWrite = fdi.isFencePredWrite() or (fiom and fdi.isFencePredOutput());
+              // PW orders memory (non-I/O) writes only, unless FIOM is on.
+              bool predWrite = (fdi.isFencePredWrite() and (fiom or not predIo))
+                               or (fiom and fdi.isFencePredOutput());
               if (not predWrite and not (fdi.isFencePredOutput() and predIo))
                 continue;
 
@@ -4781,8 +4789,10 @@ Mcm<URV>::ppoRule4Drained(Hart<URV>& hart, const McmInstr& instrA) const
                     continue;
 
                   bool succIo = hart.getPma(bOp.pa_).isIo();
-                  if (not (succRead and bOp.isRead_)
-                      and not (succWrite and not bOp.isRead_)
+                  // SR/SW order memory (non-I/O) accesses only, unless FIOM is on.
+                  bool succMemDomain = fiom or not succIo;
+                  if (not (succRead and bOp.isRead_ and succMemDomain)
+                      and not (succWrite and not bOp.isRead_ and succMemDomain)
                       and not (fdi.isFenceSuccInput() and bOp.isRead_ and succIo)
                       and not (fdi.isFenceSuccOutput() and not bOp.isRead_ and succIo))
                     continue;

@@ -3607,15 +3607,7 @@ template <typename URV>
 void
 CsRegs<URV>::enableSmijt(bool flag)
 {
-  smijtEnabled_ = flag;
-
-  auto& csr = regs_.at(size_t(CsrNumber::MIJT));
-  csr.setImplemented(flag);
-
-  if (flag)
-    csr.setWriteMask(csr.getWriteMask() | URV(2));   // Bit 1 writeable.
-  else
-    csr.setWriteMask(csr.getWriteMask() & ~URV(2));   // Bit 1 not writeable.
+  regs_.at(size_t(CsrNumber::MIJT)).setImplemented(flag);
 }
 
 
@@ -3623,15 +3615,7 @@ template <typename URV>
 void
 CsRegs<URV>::enableSsijt(bool flag)
 {
-  ssijtEnabled_ = flag;
-
-  auto& csr = regs_.at(size_t(CsrNumber::SIJT));
-  csr.setImplemented(flag);
-
-  if (flag)
-    csr.setWriteMask(csr.getWriteMask() | URV(2));   // Bit 1 writeable.
-  else
-    csr.setWriteMask(csr.getWriteMask() & ~URV(2));   // Bit 1 not writeable.
+  regs_.at(size_t(CsrNumber::SIJT)).setImplemented(flag);
 }
 
 
@@ -5238,6 +5222,9 @@ CsRegs<URV>::write(CsrNumber csrn, PrivilegeMode mode, URV value)
     value = legalizeEnvcfg(prev, value);
   else if (num == CN::SCTRDEPTH)
     value = legalizeSctrdepth(prev, value);
+  else if ((num == CN::MTVEC or num == CN::STVEC) and (csr->getWriteMask() & 2) and
+           (value & 3) == 2)
+    value = (value & ~URV(3)) | (prev & 3);  // MODE 10 is reserved: keep the previous MODE.
   else if (num == CN::SCTRSTATUS)
     value = legalizeSctrstatus(prev, value);
   else if (num == CN::MNSTATUS)
@@ -9918,8 +9905,7 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
   csr->setWriteMask(fields.value_);
 
   // Make MIP/MIE bits corresponding to the S and H extensions read only zero if
-  // those extensions are not enabled. This can be over-ridden at run time by the
-  // user configuration.
+  // those extensions are not enabled.
   URV rozBits = 0;
   if (not isa.isEnabled(RVE::S))
     rozBits |= 0x222;  // SEIP/STIP/SSIP
@@ -10052,6 +10038,14 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
         mf.bits_.UXL = 0;
       mstatus.setInitialValue(mf.value_);
     }
+
+  // MSTATUS.SPELP pokeable or read-only-zero depending on Zicfilp and S extensions.
+  {
+    auto& mstatus = regs_.at(size_t(CN::MSTATUS));
+    MstatusFields<URV> mf{mstatus.getPokeMask()};
+    mf.bits_.SPELP = zicfilp and super;
+    mstatus.setPokeMask(mf.value_);
+  }
 
   // MSTATUS.SDT (bit 24 in both rv32 and rv64) pokeable or read-only-zero depending on
   // Ssdbltrp extension.
@@ -10216,18 +10210,22 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
   dcf.bits_.PELP = zicfilp;
   dcsr.setPokeMask(dcf.value_);
 
-  // Bit 1 of MTVEC is pokeable if either SMIJT is enabled.
+  // Bit 1 of MTVEC is pokeable and writable if SMIJT is enabled: interrupt jump table
+  // mode is MTVEC.MODE = 11.
   if (isa.isEnabled(RVE::Smijt))
     {
       auto& mtvec = regs_.at(size_t(CN::MTVEC));
       mtvec.setPokeMask(mtvec.getPokeMask() | 0x2);
+      mtvec.setWriteMask(mtvec.getWriteMask() | 0x2);
     }
 
-  // Bit 1 of STVEC is pokeable if either SSIJT is enabled.
+  // Bit 1 of STVEC is pokeable and writable if SSIJT is enabled: interrupt jump table
+  // mode is STVEC.MODE = 11.
   if (isa.isEnabled(RVE::Ssijt))
     {
       auto& stvec = regs_.at(size_t(CN::STVEC));
       stvec.setPokeMask(stvec.getPokeMask() | 0x2);
+      stvec.setWriteMask(stvec.getWriteMask() | 0x2);
     }
 
   // Bits made read-only above are also removed from the write mask so that the reported

@@ -799,6 +799,11 @@ instructions will trigger an exception.
 When true, makes misaligned data exceptions have priority over page and access
 fault exceptions. Default is true.
 
+###  no_ptes_in_io_regions
+When true, a page table walk that reads a page table entry (PTE) located in an IO
+region (as defined by the PMAs) fails with an access fault. When false, PTEs in IO
+regions are read normally. Default is false.
+
 ###  misal_on_cacheability_cross
 When true, a load, store or AMO that crosses a page boundary into a page with
 different cacheability (cacheable vs. non-cacheable, after PBMT override) takes a
