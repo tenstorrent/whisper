@@ -4505,9 +4505,8 @@ Hart<URV>::aclicSaveContext(PrivilegeMode origMode, PrivilegeMode nextMode, URV 
         assert(0 and "Failed to write MCAUSE in Ssdbltrp escalation");
 
       // mtval2 = original cause (e.g., STORE_PAGE_FAULT = 15).
-      // MTVAL2 is enabled by enableSsdbltrp; if H extension is also present,
-      // it was already enabled via enableHypervisorMode. Either way it works.
-      pokeCsr(CsrNumber::MTVAL2, URV(cause));  // best-effort; not fatal if absent
+      if (not pokeCsr(CsrNumber::MTVAL2, URV(cause)))
+        assert(0 and "Failed to write MTVAL2 in Ssdbltrp escalation");
 
       // mtval = faulting address of the context push, as the non-escalated path reports it.
       if (not csRegs_.write(CsrNumber::MTVAL, PM::Machine, ldStFaultAddr_))
