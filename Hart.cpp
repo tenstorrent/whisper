@@ -6620,6 +6620,8 @@ Hart<URV>::untilAddress(uint64_t address, FILE* traceFile)
 
   uint64_t& effectiveInstCounter = hasRoiTraceEnabled()? traceCount_ : execCount_;
 
+  bool logging = __tracerExtension or traceFile;  // True if generating logs/traces.
+
   while (pc_ != address and effectiveInstCounter < instLim and
            retireCount_ < retInstLim)
     {
@@ -6790,10 +6792,11 @@ Hart<URV>::untilAddress(uint64_t address, FILE* traceFile)
 	  if (doStats)
 	    accumulateInstructionStats(*di);
 
-	  if (traceOn_) // and lastPriv_ == PrivilegeMode::User)
+	  if (traceOn_)
 	    {
 	      traceCount_++;
-	      printDecodedInstTrace(*di, execCount_, instStr, traceFile);
+              if (logging)
+                printDecodedInstTrace(*di, execCount_, instStr, traceFile);
               if (not traceWasOn)
                 throw CoreException(CoreException::RoiEntry, "Taking snapshot on ROI entry.");
 	    }
@@ -7107,7 +7110,7 @@ Hart<URV>::simpleRunWithLimit()
       if (traceBranchOn and (di->isBranch() or di->isXRet()))
 	traceBranch(di);
 
-      if (traceOn_ and not hasException_) // and lastPriv_ == PrivilegeMode::User)
+      if (traceOn_ and not hasException_)
         {
           traceCount_++;
           if (not traceWasOn)

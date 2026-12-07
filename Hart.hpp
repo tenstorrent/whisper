@@ -7797,7 +7797,7 @@ namespace WdRiscv
     bool vstimecmpActive_ = false;   // True if VSTIMECMP CSR is implemented.
 
     bool traceOn_ = true;
-    uint64_t fetchPhysAddr2_ = 0;  // Physical address of the upper half of the last fetch.
+    uint64_t fetchPhysAddr2_ = 0;    // Physical address of the upper half of the last fetch.
     bool traceFileActive_ = false;   // An instruction-trace file is being written.
     uint64_t traceBegin_ = 0;
     uint64_t traceEnd_ = 0;
