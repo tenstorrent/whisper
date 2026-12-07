@@ -290,8 +290,9 @@ Hart<URV>::execLr_w(const DecodedInst* di)
 }
 
 
+// Common code for store conditional (e.g. sc.w) and store release (e.g. sw.rl).
 // STORE_TYPE is an unsigned integer of size 1, 2, 4, or 8 bytes. Sizes 8 and 4 are for
-// store conditional. Remaining sizes are for store acquire.
+// store conditional. Remaining sizes are for store-release.
 template <typename URV>
 template <typename STORE_TYPE>
 bool
@@ -362,7 +363,7 @@ Hart<URV>::storeCondRel(const DecodedInst* di, URV virtAddr, STORE_TYPE storeVal
   Pma pma = pmaMgr_.accessPma(addr1);
   pma = overridePmaWithPbmt(pma, virtMem_.lastEffectivePbmt());
 
-  // Currently no addiional PMA requirements for for store-release.
+  // Currently no additional PMA requirements for for store-release.
   if (cause == EC::NONE and not isStRel)
     {
       if (not pma.isRsrv())

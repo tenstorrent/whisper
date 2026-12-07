@@ -3263,8 +3263,9 @@ namespace WdRiscv
   private:
 
     // Change the default values of the poke (implemened bits) and write masks of the CSRs
-    // based on the extensions in the isa string. The masks may later be changed by the CSR
-    // configurations in the user config file (e.g. whisper.json).
+    // based on the extensions in the isa string. Hart::configIsa calls this after the CSR
+    // configurations of the user config file (e.g. whisper.json) are applied, so it overrides
+    // them for the bits it sets.
     void setDefaultMasks(const Isa& isa);
 
     /// Tie mscontext to scontext, or untie it, according to mscontextOn_.
@@ -3323,9 +3324,6 @@ namespace WdRiscv
     bool mscontextOn_ = false;    // mscontext alias of scontext (debug spec 5.7.10).
     bool ssqosidOn_ = false;      // Ssqosid extension.
     bool aiaEnabled_ = false;     // Aia extension.
-
-    bool smijtEnabled_ = false;   // Smijt: xtvec.mode=11 jump-table vectoring.
-    bool ssijtEnabled_ = false;   // Ssijt: stvec.mode=11 jump-table vectoring.
 
     bool smcdelegOn_ = false;     // Smcdeleg extension (counter delegation).
     bool smcntrpmfOn_ = false;    // Smcntrpmf extension (cycle/instret cfg filtering).

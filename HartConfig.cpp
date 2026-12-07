@@ -727,6 +727,30 @@ applySdtrigConfig(Hart<URV>& hart, const nlohmann::json& config)
     {
       getJsonBoolean(tag, config.at(tag), flag) or errors++;
       hart.configTriggerUseTcontrol(flag);
+
+      if (flag and hart0)
+        {
+          // If trigger_use_tcontrol is true, then TCONTROL should exist and its MTE/MPTE
+          // bits should be modifiable. MEDELEG[3] should be hardwired to zero. Section
+          // 5.4 of debug spec.
+          auto tctl = hart.findCsr(CsrNumber::TCONTROL);
+          if (not tctl)
+            cerr << "Warning: Configuration trigger_use_tcontrol is set but CSR TCONTROL "
+                 << "is not implemented\n";
+          else
+            {
+              auto tctlf = TcontrolFields<URV>(tctl->getPokeMask());
+              if (not tctlf.bits_.mte_ or not tctlf.bits_.mpte_)
+                cerr << "Warning: Configuration trigger_use_control is set but field "
+                     << "MTE/MPTE in CSR TCONTROL is not writable.\n";
+            }
+
+          auto med = hart.findCsr(CsrNumber::MEDELEG);
+          if (med and (((med->getPokeMask() >> 3) & 1) != 0 or
+                       ((med->getResetValue() >> 3) & 1) != 0))
+            cerr << "Warning: Configuration trigger_use_control is set but MEDELEG[3] "
+                 << "is not hardwired to zero.\n";
+        }
     }
 
   tag = "disabled_trigger_read_mask";
@@ -2799,6 +2823,14 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       hart.keepReservationOnScException(flag);
     }
 
+  // Fault page table walks that access PTEs in IO regions.
+  tag = "no_ptes_in_io_regions";
+  if (config_ -> contains(tag))
+    {
+      getJsonBoolean(tag, config_ ->at(tag), flag) or errors++;
+      hart.configNoPtesInIo(flag);
+    }
+
   // Enable performance counters.
   tag = "enable_performance_counters";
   if (config_ -> contains(tag))
@@ -2888,6 +2920,8 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
     }
 
   applyTriggerConfig(hart, *config_) or errors++;
+
+  // This must be done after applyCsrConfig to get TCONTROL config.
   applySdtrigConfig(hart, *config_) or errors++;
 
   // No longer needed here. Remove once enable_counter_overflow is removed.
