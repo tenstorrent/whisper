@@ -31,4 +31,5 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 | `interrupt-generator` | That the simple interrupt generator's registers raise and lower MIP and HGEIP bits and take access faults like the Sail model's, in RV64 and RV32, with and without H. |
 | `mcm-self-alias-page-split` | That the memory consistency checks accept a page-crossing load whose two virtual pages map to the same physical page, with a store that depends on it forwarding to a later load (PPO rule 12). |
 | `multihart-time` | That all harts see one consistent time CSR. |
+| `smcdeleg-cde-menvcfgh` | That setting menvcfg.CDE enables `scountinhibit`, in RV64 through menvcfg and in RV32 through menvcfgh: no trap from S-mode, a virtual-instruction exception from VS-mode (whisper issue 242). |
 | `smcdeleg-window` | That M-mode accesses to counter state through `sireg*` (Smcdeleg) act as accesses to the counter registers, in RV64 and RV32, with and without an IMSIC. |
