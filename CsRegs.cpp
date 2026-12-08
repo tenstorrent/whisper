@@ -2051,7 +2051,7 @@ CsRegs<URV>::enableHypervisorMode(bool flag)
 
   for (auto csrn : { CN::HSTATUS, CN::HEDELEG, CN::HIDELEG, CN::HIE, CN::HCOUNTEREN,
 	CN::HGEIE, CN::HTVAL, CN::HIP, CN::HVIP, CN::HTINST, CN::HGEIP, CN::HENVCFG,
-	CN::HGATP, CN::HCONTEXT, CN::HTIMEDELTA, CN::MTVAL2, CN::MTINST, CN::HCONTEXT } )
+	CN::HGATP, CN::HCONTEXT, CN::HTIMEDELTA, CN::MTINST, CN::HCONTEXT } )
     enableCsr(csrn, flag);
 
   if (rv32_)
@@ -2186,6 +2186,8 @@ CsRegs<URV>::enableHypervisorMode(bool flag)
   enableSdtrig(sdtrigOn_);     // To activate/deactivate HCONTEXT.
   enableSsqosid(ssqosidOn_);   // To activate/deactivate SRMCFG.
   enableSsctr(ssctrOn_);       // To activate/deactivate VSCTRCTL.
+  updateMtval2();              // To activate/deactivate MTVAL2.
+  updateVsstatusSdt();         // VSSTATUS.SDT depends on H.
 
   triggers_.enableHypervisor(flag);
   updateHidelegMasks();
@@ -2286,24 +2288,29 @@ template <typename URV>
 void
 CsRegs<URV>::enableSsdbltrp(bool flag)
 {
-  if (flag and ssdbltrpOn_)
-    return;  // Already enabled.
   ssdbltrpOn_ = flag;
 
   // MENVCFG.DTE exists only if Ssdbltrp is implemented (machine.adoc §menvcfg).
   enableMenvcfgDte(flag);
 
-  // MTVAL2 (0x34B) is used by Ssdbltrp to store the original cause of the
-  // double trap.  Enable it as part of Ssdbltrp even when the full H extension
-  // is not present.
-  using CN = CsrNumber;
-  auto mtval2 = findCsr(CN::MTVAL2);
-  if (mtval2)
-    mtval2->setImplemented(flag or hyperEnabled_);
-
   // SDT and HENVCFG.DTE follow the current value of MENVCFG.DTE.
   enableSdt(flag and menvcfgDte());
   updateVsstatusSdt();
+  updateMtval2();
+}
+
+
+template <typename URV>
+void
+CsRegs<URV>::updateMtval2()
+{
+  // H defines MTVAL2 (hypervisor.adoc §mtval2) and Ssdbltrp requires it
+  // (norm:mtval2_Ssdbltrp); with MENVCFG.DTE clear the hart behaves as though
+  // Ssdbltrp is not implemented (norm:menvcfg_dte_op). MENVCFG.DTE reads zero
+  // when Ssdbltrp is not implemented.
+  auto mtval2 = findCsr(CsrNumber::MTVAL2);
+  if (mtval2)
+    mtval2->setImplemented(hyperEnabled_ or menvcfgDte());
 }
 
 
@@ -5271,6 +5278,7 @@ CsRegs<URV>::write(CsrNumber csrn, PrivilegeMode mode, URV value)
       bool dte = menvcfgDte();
       enableSdt(dte); // MENVCFG.DTE off makes SDT and HENVCFG.DTE read-only zero.
       updateVsstatusSdt();
+      updateMtval2();
     }
   else if (num == CN::HENVCFG or num == CN::HENVCFGH)
     updateVsstatusSdt();  // HENVCFG.DTE off makes VSSTATUS.SDT read-only zero.
@@ -7393,6 +7401,7 @@ CsRegs<URV>::poke(CsrNumber num, URV value, bool virtMode)
       enableHenvcfgAdue(adue);
 
       enableSdt(menvcfgDte()); // MENVCFG.DTE off makes SDT and HENVCFG.DTE read-only zero.
+      updateMtval2();
     }
   else if ((num >= CN::MHPMEVENT3 and num <= CN::MHPMEVENT31) or
            (num >= CN::MHPMEVENT3H and num <= CN::MHPMEVENT31H))
