@@ -2282,6 +2282,8 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
             std::cerr << "Error: hart-id= " << hartId() << " tag=" << execCount_
                       << " injected exception pa does not match instruction data pa.\n";
         }
+      else if (moreFields and injectAddr_ >= va1 + ldSize)
+        return EC::NONE;  // Fault is in a later field of this segment on the same line.
       return injectException_;
     }
 
@@ -14950,6 +14952,8 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
             std::cerr << "Error: hart-id= " << hartId() << " tag=" << execCount_
                       << " injected exception address does not match instruction data address.\n";
         }
+      else if (moreFields and injectAddr_ >= va1 + stSize)
+        return EC::NONE;  // Fault is in a later field of this segment on the same line.
       return injectException_;
     }
 
