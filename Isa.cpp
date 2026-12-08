@@ -724,6 +724,16 @@ Isa::applyIsaString(std::string_view isaStr)
       if (ext == RVE::Zve32f)
 	enable(RVE::Zve32x, true);
 
+      // The computational Zvt extensions need Zvtbase (zvt.adoc L72), and Zvtbase requires Zve32x
+      // (L47, L56). Whisper has no separate Zve* subsets, so the vector unit V models them.
+      if (ext == RVE::Zvti8i32mm or ext == RVE::Zvtofp8fmm or ext == RVE::Zvtfp16fmm or
+	  ext == RVE::Zvtbf16fmm or ext == RVE::Zvtfmm or ext == RVE::Zvtdmm)
+	enable(RVE::Zvtbase, true);
+
+      if (ext == RVE::Zvtbase or ext == RVE::Zvti8i32mm or ext == RVE::Zvtofp8fmm or
+	  ext == RVE::Zvtfp16fmm or ext == RVE::Zvtbf16fmm or ext == RVE::Zvtfmm or ext == RVE::Zvtdmm)
+	enable(RVE::V, true);
+
       if (ext == RVE::Zabha)
 	enable(RVE::Zaamo, true);
 
