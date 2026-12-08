@@ -10139,6 +10139,18 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
     mask = enabled ? (mask | msBits) : (mask & ~msBits);
     vsstatus.setWriteMask(mask);
 
+    // SSTATUS.MS shadows MSTATUS.MS (zvt.adoc: "shadowed in sstatus[30:29]").
+    auto& sstatusCsr = regs_.at(size_t(CN::SSTATUS));
+    mask = sstatusCsr.getReadMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setReadMask(mask);
+    mask = sstatusCsr.getWriteMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setWriteMask(mask);
+    mask = sstatusCsr.getPokeMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setPokeMask(mask);
+
     // MTYPE CSR implemented if Zvtbase.
     if (auto mtype = findCsr(CN::MTYPE))
       mtype->setImplemented(zvtbase);
