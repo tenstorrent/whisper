@@ -1265,11 +1265,13 @@ Hart<URV>::resetVector()
   updateCachedMtype();
 
   // Allocate the matrix tile state if not already configured. Default TE to its
-  // maximum allowed value: VLEN/4.
+  // maximum allowed value: VLEN/4, but at most 8192 because the tm field of MTYPE
+  // is 14 bits wide.
   if (isRvzvtbase() and zvtState_.te() == 0)
     {
       unsigned vlen = vecRegs_.bytesPerRegister() * 8;
-      zvtState_.config(std::max(vlen / 4, 4u));
+      unsigned te = std::min(vlen / 4, 8192u);
+      zvtState_.config(std::max(te, 4u));
     }
 
   // If vector present, set VS to initial in MSTATUS if linux/newlib emulation. This
