@@ -3822,7 +3822,7 @@ Mcm<URV>::ppoRule1(unsigned hartId, const McmInstr& instrA, const McmInstr& inst
 	    continue;
 
 	  printPpo1Error(hartId, instrA.tag_, instrB.tag_, ta, tb, addr);
-	  return false;
+	  return ppoWarn_;
 	}
     }
 
@@ -3860,14 +3860,14 @@ Mcm<URV>::ppoRule1(unsigned hartId, const McmInstr& instrA, const MemoryOp& opA,
           if (alow != blow or opA.time_ < opB.time_)
             return true;  // No overlap or in-order.
           printPpo1Error(hartId, instrA.tag_, instrB.tag_, opA.time_, opB.time_, blow);
-          return false;
+          return ppoWarn_;
         }
 
       if (opA.pa_ + opA.size_ < blow  or opA.pa_ >= bhigh)
         return true;
 
       printPpo1Error(hartId, instrA.tag_, instrB.tag_, opA.time_, opB.time_, opA.pa_);
-      return false;
+      return ppoWarn_;
     }
 
   // Check memory ops of B overlapping opA.
@@ -3890,7 +3890,7 @@ Mcm<URV>::ppoRule1(unsigned hartId, const McmInstr& instrA, const MemoryOp& opA,
 	continue;
 
       printPpo1Error(hartId, instrA.tag_, instrB.tag_, ta, tb, opB.pa_);
-      return false;
+      return ppoWarn_;
     }
 
   return true;
