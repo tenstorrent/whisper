@@ -951,14 +951,15 @@ Server<URV>::mcmBypassCommand(const WhisperMessage& req, WhisperMessage& reply,
   uint32_t hartId = req.hart;
   unsigned elem = uint16_t(req.resource >> 16);  // Vector element ix.
   unsigned field = uint16_t(req.resource);       // Vector element field (for segment store).
+  bool skipMem = WhisperFlags{req.flags}.bits.skipMem;
 
   if (req.size <= 8)
     {
-      ok = system_.mcmBypass(hart, req.time, req.instrTag, req.address, req.size, req.value, elem, field, WhisperFlags{req.flags}.bits.cache);
+      ok = system_.mcmBypass(hart, req.time, req.instrTag, req.address, req.size, req.value, elem, field, WhisperFlags{req.flags}.bits.cache, skipMem);
 
       if (cmdLog)
-	fprintf(cmdLog, "hart=%" PRIu32 " time=%" PRIu64 " mbbypass %" PRIu64 " 0x%" PRIx64 " %" PRIu32 " 0x%" PRIx64 " %d %d %d\n",
-		hartId, req.time, req.instrTag, req.address, req.size, req.value, elem, field, WhisperFlags{req.flags}.bits.cache);
+	fprintf(cmdLog, "hart=%" PRIu32 " time=%" PRIu64 " mbbypass %" PRIu64 " 0x%" PRIx64 " %" PRIu32 " 0x%" PRIx64 " %d %d %d %d\n",
+		hartId, req.time, req.instrTag, req.address, req.size, req.value, elem, field, WhisperFlags{req.flags}.bits.cache, skipMem);
     }
   else
     {
@@ -977,18 +978,18 @@ Server<URV>::mcmBypassCommand(const WhisperMessage& req, WhisperMessage& reply,
 	    {
               auto data = util::view_bytes_as_span_of<uint64_t>(req.buffer);
 	      for (unsigned i = 0; i < size/8 and ok; ++i, addr += 8)
-		ok = system_.mcmBypass(hart, time, tag, addr, 8, data[i], elem, field, cache);
+		ok = system_.mcmBypass(hart, time, tag, addr, 8, data[i], elem, field, cache, skipMem);
 	    }
 	  else if ((size & 0x3) == 0 and (addr & 0x3) == 0)
 	    {
               auto data = util::view_bytes_as_span_of<uint32_t>(req.buffer);
 	      for (unsigned i = 0; i < size/4 and ok; ++i, addr += 4)
-		ok = system_.mcmBypass(hart, time, tag, addr, 4, data[i], elem, field, cache);
+		ok = system_.mcmBypass(hart, time, tag, addr, 4, data[i], elem, field, cache, skipMem);
 	    }
 	  else
 	    {
 	      for (unsigned i = 0; i < size and ok; ++i, ++addr)
-		ok = system_.mcmBypass(hart, time, tag, addr, 1, req.buffer.at(i), elem, field, cache);
+		ok = system_.mcmBypass(hart, time, tag, addr, 1, req.buffer.at(i), elem, field, cache, skipMem);
 	    }
 
 	  if (cmdLog)
@@ -1000,7 +1001,7 @@ Server<URV>::mcmBypassCommand(const WhisperMessage& req, WhisperMessage& reply,
 		  unsigned val = std::bit_cast<uint8_t>(req.buffer.at(i-1));
 		  fprintf(cmdLog, "%02x", val);
 		}
-	      fprintf(cmdLog, " %d %d %d\n", elem, field, WhisperFlags{req.flags}.bits.cache);
+	      fprintf(cmdLog, " %d %d %d %d\n", elem, field, WhisperFlags{req.flags}.bits.cache, skipMem);
 	    }
 	}
     }
