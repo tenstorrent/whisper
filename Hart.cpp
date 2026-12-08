@@ -13955,7 +13955,7 @@ Hart<URV>::checkCsrAccess(const DecodedInst* di, CsrNumber csr, bool isWrite)
 
   if (not isVecLegal())
     if (csr == CN::VSTART or csr == CN::VXSAT or csr == CN::VXRM or csr == CN::VCSR
-	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB)
+	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB or csr == CN::MTYPE)
       {
         illegalInst(di);
         return false;
@@ -14287,7 +14287,7 @@ Hart<URV>::isCsrWriteable(CsrNumber csr, PrivilegeMode privMode, bool virtMode) 
   if (not isVecLegal())
     if (csr == CsrNumber::VSTART or csr == CsrNumber::VXSAT or csr == CsrNumber::VXRM or
 	csr == CsrNumber::VCSR or csr == CsrNumber::VL or csr == CsrNumber::VTYPE or
-	csr == CsrNumber::VLENB)
+	csr == CsrNumber::VLENB or csr == CsrNumber::MTYPE)
       return false;
 
   if ((csr == CsrNumber::STIMECMP or csr == CsrNumber::STIMECMPH) and virtMode)
