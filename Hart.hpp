@@ -3203,7 +3203,7 @@ namespace WdRiscv
 
     /// Configure the matrix (Zvt) unit: Set the tile dimension TE (tile elements).
     /// The tile state occupies 16*TE*TE bytes. Caller must check that TE is a power
-    /// of 2, at least 4, and at most VLEN/4.
+    /// of 2, at least 4, and at most min(VLEN/4, 8192).
     void configMatrix(unsigned te)
     { zvtState_.config(te); }
 
