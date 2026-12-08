@@ -1686,6 +1686,16 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
         hart.configVectorAlwaysMarkDirty(flag);
     }
 
+  tag = "always_mark_dirty_skip_vl_zero";
+  if (vconf.contains(tag))
+    {
+      bool flag = false;
+      if (not getJsonBoolean(tag, vconf.at(tag), flag))
+        errors++;
+      else
+        hart.configVectorAlwaysMarkDirtySkipVlZero(flag);
+    }
+
   tag = "always_mark_dirty_covers_load";
   if (vconf.contains(tag))
     {

@@ -3212,6 +3212,11 @@ namespace WdRiscv
     void configVectorAlwaysMarkDirty(bool flag)
     { vecRegs_.configAlwaysMarkDirty(flag); }
 
+    /// If flag is true and always_mark_dirty is also true, do not mark VS dirty for
+    /// instructions with VL=0 that modify no vector state.
+    void configVectorAlwaysMarkDirtySkipVlZero(bool flag)
+    { vecRegs_.configAlwaysMarkDirtySkipVlZero(flag); }
+
     /// If flag is true, then always_mark_dirty applies to vector load instructions; otherwise,
     /// it does not. Default is true.
     void configVectorAlwaysMarkDirtyCoversLoad(bool flag)

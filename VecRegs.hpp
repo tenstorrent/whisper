@@ -548,6 +548,11 @@ namespace WdRiscv
     void configAlwaysMarkDirty(bool flag)
     { alwaysMarkDirty_ = flag; }
 
+    /// If flag is true and always_mark_dirty is also true, then do not mark vector state
+    /// dirty for instructions executed with VL=0 that modify no vector state.
+    void configAlwaysMarkDirtySkipVlZero(bool flag)
+    { amdSkipVlZero_ = flag; }
+
     /// If flag is true, then always_mark_dirty applies to vector load instructions;
     /// otherwise, it does not (default is true).
     void configAlwaysMarkDirtyCoversLoad(bool flag)
@@ -1064,6 +1069,7 @@ namespace WdRiscv
     bool updateWholeMask_ = false;  // True if mask instructions update whole mask reg.
     bool trapVtype_ = false; // If true, trap invalid vtype; else set VTYPE.VILL.
     bool alwaysMarkDirty_ = false; // If true, always mark VS dirty when instruction would write to vector register.
+    bool amdSkipVlZero_ = false; // If true, alwaysMarkDirty_ does not apply when VL is 0.
     bool amdCoversLoad_ = true; // If true, alwaysMarkDirty_ applies to vector load.
 
     std::vector<bool> fpUnorderedSumTreeRed_; // True if unordered fp reduction should use a reduction tree computation
