@@ -1223,7 +1223,7 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
     {
       if (not getJsonUnsigned(tag, vconf.at(tag), bytesPerVec))
         errors++;
-      else if (bytesPerVec == 0 or bytesPerVec > 4096)
+      else if (bytesPerVec == 0 or bytesPerVec > 8192)
         {
           cerr << "Error: Invalid config file bytes_per_vec number: "
                << bytesPerVec << '\n';
