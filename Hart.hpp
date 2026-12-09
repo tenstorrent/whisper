@@ -3212,6 +3212,11 @@ namespace WdRiscv
     void configVectorAlwaysMarkDirty(bool flag)
     { vecRegs_.configAlwaysMarkDirty(flag); }
 
+    /// If flag is true and always_mark_dirty is also true, do not mark VS dirty for
+    /// instructions with VL=0 that modify no vector state.
+    void configVectorAlwaysMarkDirtySkipVlZero(bool flag)
+    { vecRegs_.configAlwaysMarkDirtySkipVlZero(flag); }
+
     /// If flag is true, then always_mark_dirty applies to vector load instructions; otherwise,
     /// it does not. Default is true.
     void configVectorAlwaysMarkDirtyCoversLoad(bool flag)
@@ -7797,7 +7802,7 @@ namespace WdRiscv
     bool vstimecmpActive_ = false;   // True if VSTIMECMP CSR is implemented.
 
     bool traceOn_ = true;
-    uint64_t fetchPhysAddr2_ = 0;  // Physical address of the upper half of the last fetch.
+    uint64_t fetchPhysAddr2_ = 0;    // Physical address of the upper half of the last fetch.
     bool traceFileActive_ = false;   // An instruction-trace file is being written.
     uint64_t traceBegin_ = 0;
     uint64_t traceEnd_ = 0;

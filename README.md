@@ -1053,6 +1053,10 @@ The vector configuration is an object with the following fields:
   destination causes the vector state (MSTATUS.VS) to be marked dirty even if no element
   of the destination register is updated, default is false.
 
+* always_mark_dirty_skip_vl_zero: when true and always_mark_dirty is also true, MSTATUS.VS
+  is not marked dirty by a vector instruction executed with VL=0 that modifies no vector
+  state, default is false.
+
 * always_mark_dirty_covers_load: when true (default), always_mark_dirty applies to vector
   load instructions; otherwise, it does not.
 

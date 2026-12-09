@@ -1387,6 +1387,10 @@
                     "$ref": "#/definitions/bool_or_bool_string",
                     "description": "Vector instructions always mark VS as dirty in MSTATUS."
                 },
+                "always_mark_dirty_skip_vl_zero": {
+                    "$ref": "#/definitions/bool_or_bool_string",
+                    "description": "When always_mark_dirty is also true, do not mark VS dirty for vector instructions with VL=0 that modify no vector state."
+                },
                 "always_mark_dirty_covers_load": {
                     "$ref": "#/definitions/bool_or_bool_string"
                 },

@@ -2282,6 +2282,8 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
             std::cerr << "Error: hart-id= " << hartId() << " tag=" << execCount_
                       << " injected exception pa does not match instruction data pa.\n";
         }
+      else if (moreFields and injectAddr_ >= va1 + ldSize)
+        return EC::NONE;  // Fault is in a later field of this segment on the same line.
       return injectException_;
     }
 
@@ -4505,9 +4507,8 @@ Hart<URV>::aclicSaveContext(PrivilegeMode origMode, PrivilegeMode nextMode, URV 
         assert(0 and "Failed to write MCAUSE in Ssdbltrp escalation");
 
       // mtval2 = original cause (e.g., STORE_PAGE_FAULT = 15).
-      // MTVAL2 is enabled by enableSsdbltrp; if H extension is also present,
-      // it was already enabled via enableHypervisorMode. Either way it works.
-      pokeCsr(CsrNumber::MTVAL2, URV(cause));  // best-effort; not fatal if absent
+      if (not pokeCsr(CsrNumber::MTVAL2, URV(cause)))
+        assert(0 and "Failed to write MTVAL2 in Ssdbltrp escalation");
 
       // mtval = faulting address of the context push, as the non-escalated path reports it.
       if (not csRegs_.write(CsrNumber::MTVAL, PM::Machine, ldStFaultAddr_))
@@ -6620,6 +6621,8 @@ Hart<URV>::untilAddress(uint64_t address, FILE* traceFile)
 
   uint64_t& effectiveInstCounter = hasRoiTraceEnabled()? traceCount_ : execCount_;
 
+  bool logging = __tracerExtension or traceFile;  // True if generating logs/traces.
+
   while (pc_ != address and effectiveInstCounter < instLim and
            retireCount_ < retInstLim)
     {
@@ -6790,10 +6793,11 @@ Hart<URV>::untilAddress(uint64_t address, FILE* traceFile)
 	  if (doStats)
 	    accumulateInstructionStats(*di);
 
-	  if (traceOn_) // and lastPriv_ == PrivilegeMode::User)
+	  if (traceOn_)
 	    {
 	      traceCount_++;
-	      printDecodedInstTrace(*di, execCount_, instStr, traceFile);
+              if (logging)
+                printDecodedInstTrace(*di, execCount_, instStr, traceFile);
               if (not traceWasOn)
                 throw CoreException(CoreException::RoiEntry, "Taking snapshot on ROI entry.");
 	    }
@@ -7107,7 +7111,7 @@ Hart<URV>::simpleRunWithLimit()
       if (traceBranchOn and (di->isBranch() or di->isXRet()))
 	traceBranch(di);
 
-      if (traceOn_ and not hasException_) // and lastPriv_ == PrivilegeMode::User)
+      if (traceOn_ and not hasException_)
         {
           traceCount_++;
           if (not traceWasOn)
@@ -14948,6 +14952,8 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
             std::cerr << "Error: hart-id= " << hartId() << " tag=" << execCount_
                       << " injected exception address does not match instruction data address.\n";
         }
+      else if (moreFields and injectAddr_ >= va1 + stSize)
+        return EC::NONE;  // Fault is in a later field of this segment on the same line.
       return injectException_;
     }
 

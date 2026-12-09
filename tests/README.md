@@ -26,9 +26,15 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 
 | Test | Checks |
 |------|--------|
+| `amo-misal-priority` | That a misaligned AMO within a misaligned atomicity granule completes, and that a misaligned AMO or SC to an unmapped page takes the page fault and not an access fault, with the default `misaligned_has_priority`. |
 | `imsic-claim-race` | A host program racing IMSIC MSI writes against claims, on the IMSIC model directly. `make tsan` builds it with ThreadSanitizer. |
 | `imsic-csr-race` | That `mtopei`/`mireg` CSR accesses are atomic with respect to MSIs from another hart. |
 | `interrupt-generator` | That the simple interrupt generator's registers raise and lower MIP and HGEIP bits and take access faults like the Sail model's, in RV64 and RV32, with and without H. |
+<<<<<<< HEAD
+=======
+| `mcm-sc-bypass-order` | That a store-conditional to cacheable memory is judged by the reservation held at its merge-buffer bypass: a write by another hart ordered after the bypass does not fail the SC, and one ordered before it does. |
+>>>>>>> 19ddd147caf220b3685f3c1589aae2c57e26062d
 | `mcm-self-alias-page-split` | That the memory consistency checks accept a page-crossing load whose two virtual pages map to the same physical page, with a store that depends on it forwarding to a later load (PPO rule 12). |
 | `multihart-time` | That all harts see one consistent time CSR. |
+| `smcdeleg-cde-menvcfgh` | That setting menvcfg.CDE enables `scountinhibit`, in RV64 through menvcfg and in RV32 through menvcfgh: no trap from S-mode, a virtual-instruction exception from VS-mode (whisper issue 242). |
 | `smcdeleg-window` | That M-mode accesses to counter state through `sireg*` (Smcdeleg) act as accesses to the counter registers, in RV64 and RV32, with and without an IMSIC. |
