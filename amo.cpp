@@ -396,9 +396,14 @@ Hart<URV>::storeCondRel(const DecodedInst* di, URV virtAddr, STORE_TYPE storeVal
     {
       bool lrOk = hasLr(addr1, ldStSize_);
 
-      // In MCM and non-cacheable memory, hart must have reservation at time of
-      // merge-buffer bypass.  If there is no bypass, then no reservation.
-      if (mcm_ and not pma.isCacheable())
+      // In MCM mode, the SC is ordered in memory at the time of its merge-buffer bypass:
+      // writes by other harts that are ordered after the bypass must not cancel the
+      // reservation even though Whisper executes the SC later, at retire. So the hart must
+      // have had the reservation at the time of the bypass. Without a bypass, a
+      // non-cacheable SC has no reservation (the RTL failed it). A cacheable SC without a
+      // bypass is judged by the current reservation: the RTL failed it and Whisper will
+      // report a mismatch if the reservation is still there.
+      if (mcm_ and (not pma.isCacheable() or mcm_->hasBypass(*this, execCount_)))
         lrOk = mcm_->hasBypassLr(*this, execCount_, addr1, ldStSize_);
 
       if (not lrOk)

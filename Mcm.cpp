@@ -6355,5 +6355,18 @@ Mcm<URV>::hasBypassLr(const Hart<URV>& hart, uint64_t tag, uint64_t pa, unsigned
 }
 
 
+template <typename URV>
+bool
+Mcm<URV>::hasBypass(const Hart<URV>& hart, uint64_t tag) const
+{
+  auto& instrVec = hartData_.at(hart.sysHartIndex()).instrVec_;
+  if (tag >= instrVec.size())
+    return false;
+
+  auto& instr = instrVec.at(tag);
+  return instr.tag_ == tag and instrHasBypass(instr);
+}
+
+
 template class WdRiscv::Mcm<uint32_t>;
 template class WdRiscv::Mcm<uint64_t>;
