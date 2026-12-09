@@ -7280,7 +7280,7 @@ namespace WdRiscv
     /// RVBNA (with n = KMAX) and the result is added to the FP32 accumulator rounding
     /// to odd. FT is the format (BFloat16 or Float16) of the multiplicands given to
     /// RVBNA. If ofp8 is true, the 8-bit multiplicands are OCP FP8 (E4M3 if aE4m3/bE4m3
-    /// is true and E5M2 otherwise) and are converted to BFloat16 before RVBNA.
+    /// is true and E5M2 otherwise) and are passed to RVBNA in their native encoding.
     template <typename FT>
     void vtfmmBna(unsigned tile, unsigned vs2, unsigned vs1, bool ofp8, bool aE4m3,
                   bool bE4m3);
