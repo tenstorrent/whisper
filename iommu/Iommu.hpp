@@ -962,7 +962,7 @@ namespace TT_IOMMU
       if ((addr & ~getPaMask()) != 0)
         return false;
 
-      if (not isPmpReadable(addr) or not isPmaReadable(addr))
+      if (not isPmpReadable(addr, size) or not isPmaReadable(addr))
         return false;
 
       uint64_t val = 0;
@@ -993,7 +993,7 @@ namespace TT_IOMMU
       if ((addr & ~getPaMask()) != 0)
         return false;
 
-      if (not isPmpWritable(addr) or not isPmaWritable(addr))
+      if (not isPmpWritable(addr, size) or not isPmaWritable(addr))
         return false;
 
       if (bigEnd)
@@ -1008,21 +1008,24 @@ namespace TT_IOMMU
     /// If physical memory protection is not enabled, return true; otherwise, return true
     /// if the PMP grants read access for the given address. Privilege mode of supervisor
     /// is used because IOMMU is a bus access initiator, not a machine-mode hart, and
-    /// therefore PMP checks are applied even when pmpcfg.L=0.
-    bool isPmpReadable(uint64_t addr) const
+    /// therefore PMP checks are applied even when pmpcfg.L=0. The check covers all the
+    /// bytes of the access (addr to addr + size - 1): a PMP entry that grants access to
+    /// the bytes actually accessed must not be rejected because of a larger assumed size.
+    /// The default size is that of a PTE or a device/process context double word.
+    bool isPmpReadable(uint64_t addr, unsigned size = 8) const
     {
       if (not pmpEnabled_)
         return true;
-      Pmp pmp = pmpMgr_.getPmp(PrivilegeMode::Supervisor, addr, 8 /*size*/);
+      Pmp pmp = pmpMgr_.getPmp(PrivilegeMode::Supervisor, addr, size);
       return pmp.isRead();
     }
 
     /// See comment for isPmpReadable()
-    bool isPmpWritable(uint64_t addr) const
+    bool isPmpWritable(uint64_t addr, unsigned size = 8) const
     {
       if (not pmpEnabled_)
         return true;
-      const Pmp& pmp = pmpMgr_.getPmp(PrivilegeMode::Supervisor, addr, 8 /*size*/);
+      const Pmp& pmp = pmpMgr_.getPmp(PrivilegeMode::Supervisor, addr, size);
       return pmp.isWrite();
     }
 
