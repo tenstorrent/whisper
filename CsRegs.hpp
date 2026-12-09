@@ -2569,7 +2569,7 @@ namespace WdRiscv
     void enableSmdbltrp(bool flag);
 
     /// Enable/disable Ssdbltrp (S-mode double-trap) extension. Makes MENVCFG.DTE
-    /// writable and MTVAL2 implemented, then gates SDT on the current MENVCFG.DTE.
+    /// writable, then gates SDT on the current MENVCFG.DTE and re-derives MTVAL2.
     void enableSsdbltrp(bool flag);
 
     /// If flag is false, HENVCFG.DTE and the SDT bit of MSTATUS/SSTATUS become
@@ -2580,6 +2580,10 @@ namespace WdRiscv
     /// Make VSSTATUS.SDT writable if Ssdbltrp and H are enabled and HENVCFG.DTE is set;
     /// otherwise, make it read-only-zero.
     void updateVsstatusSdt();
+
+    /// Make MTVAL2 implemented if H is enabled or MENVCFG.DTE is set; otherwise,
+    /// make it unimplemented.
+    void updateMtval2();
 
     /// Enable/disable vector extension.
     void enableVector(bool flag);

@@ -690,7 +690,8 @@ Hart<URV>::postVecSuccess(const DecodedInst* di)
   if (vecRegs_.getLastWrittenReg() >= 0)
     dirty = true;    // A vector register was written.
 
-  if (not dirty and vecRegs_.alwaysMarkDirty_)
+  if (not dirty and vecRegs_.alwaysMarkDirty_ and
+      not (vecRegs_.amdSkipVlZero_ and vecRegs_.elemCount() == 0))
     {
       auto type = di->ithOperandType(0);  // Dest register type
       auto mode = di->ithOperandMode(0);  // Dest register mode

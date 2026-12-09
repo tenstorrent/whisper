@@ -577,6 +577,9 @@ namespace WdRiscv
     /// false if no reservation was present or if no bypass operation was seen.
     bool hasBypassLr(const Hart<URV>&, uint64_t tag, uint64_t pa, unsigned size) const;
 
+    /// Return true if a merge-buffer-bypass operation was seen for the given instruction.
+    bool hasBypass(const Hart<URV>&, uint64_t tag) const;
+
   protected:
 
     /// Helper to ppoRule2: Check PPO rule-2 for the elements of an indexed vector load

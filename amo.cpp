@@ -35,8 +35,13 @@ Hart<URV>::validateAmoAddr(uint64_t& addr, uint64_t& gaddr, uint64_t& faultAddr,
 
   URV mask = URV(accessSize) - 1;
   bool misal = (addr & mask) != 0;
-  if (misal and misalHasPriority_)
-    return misalAtomicCauseAccessFault_? EC::STORE_ACC_FAULT : EC::STORE_ADDR_MISAL;
+
+  // Only an address-misaligned exception may take priority over page faults and access
+  // faults. An access fault for a misaligned AMO that could otherwise complete is not
+  // ranked above them, and an AMO within a misaligned atomicity granule raises no
+  // alignment exception, so these need the address translated and checked first.
+  if (misal and misalHasPriority_ and not misalAtomicCauseAccessFault_)
+    return EC::STORE_ADDR_MISAL;
 
   uint64_t addr2 = addr;
   uint64_t gaddr2 = gaddr;
@@ -330,11 +335,12 @@ Hart<URV>::storeCondRel(const DecodedInst* di, URV virtAddr, STORE_TYPE storeVal
   bool isStRel = di->extension() == RvExtension::Zalasr;
 
   // SC must be naturally aligned. A misaligned store-release is allowed within a misaligned
-  // atomicity granule (checked by determineStoreException).
-  if (misal and misalHasPriority_ and not isStRel)
+  // atomicity granule (checked by determineStoreException). Only an address-misaligned
+  // exception may take priority over page faults and access faults: when misaligned SC
+  // reports an access fault, the address is translated and checked first.
+  if (misal and misalHasPriority_ and not misalAtomicCauseAccessFault_ and not isStRel)
     {
-      auto cause = misalAtomicCauseAccessFault_ ? EC::STORE_ACC_FAULT : EC::STORE_ADDR_MISAL;
-      initiateStoreException(di, cause, pmva, virtAddr);
+      initiateStoreException(di, EC::STORE_ADDR_MISAL, pmva, virtAddr);
       return false;
     }
 
@@ -390,9 +396,14 @@ Hart<URV>::storeCondRel(const DecodedInst* di, URV virtAddr, STORE_TYPE storeVal
     {
       bool lrOk = hasLr(addr1, ldStSize_);
 
-      // In MCM and non-cacheable memory, hart must have reservation at time of
-      // merge-buffer bypass.  If there is no bypass, then no reservation.
-      if (mcm_ and not pma.isCacheable())
+      // In MCM mode, the SC is ordered in memory at the time of its merge-buffer bypass:
+      // writes by other harts that are ordered after the bypass must not cancel the
+      // reservation even though Whisper executes the SC later, at retire. So the hart must
+      // have had the reservation at the time of the bypass. Without a bypass, a
+      // non-cacheable SC has no reservation (the RTL failed it). A cacheable SC without a
+      // bypass is judged by the current reservation: the RTL failed it and Whisper will
+      // report a mismatch if the reservation is still there.
+      if (mcm_ and (not pma.isCacheable() or mcm_->hasBypass(*this, execCount_)))
         lrOk = mcm_->hasBypassLr(*this, execCount_, addr1, ldStSize_);
 
       if (not lrOk)
@@ -1212,7 +1223,10 @@ Hart<uint32_t>::execAmocas_d(const DecodedInst* di)
   uint64_t pmva = applyPointerMask(addr, false);
   auto cause = misalAtomicCauseAccessFault_ ? EC::STORE_ACC_FAULT : EC::STORE_ADDR_MISAL;
 
-  if (misal and misalHasPriority_)
+  // Only an address-misaligned exception may take priority over page faults and access
+  // faults, and an access within a misaligned atomicity granule raises no alignment
+  // exception: with access-fault reporting the address is translated and checked first.
+  if (misal and misalHasPriority_ and not misalAtomicCauseAccessFault_)
     {
       initiateStoreException(di, cause, pmva, pmva);
       return;
@@ -1334,7 +1348,10 @@ Hart<uint64_t>::execAmocas_q(const DecodedInst* di)
   uint64_t pmva = applyPointerMask(vaddr, false);
   auto cause = misalAtomicCauseAccessFault_ ? EC::STORE_ACC_FAULT : EC::STORE_ADDR_MISAL;
 
-  if (misal and misalHasPriority_)
+  // Only an address-misaligned exception may take priority over page faults and access
+  // faults, and an access within a misaligned atomicity granule raises no alignment
+  // exception: with access-fault reporting the address is translated and checked first.
+  if (misal and misalHasPriority_ and not misalAtomicCauseAccessFault_)
     {
       initiateStoreException(di, cause, pmva, pmva);
       return;
