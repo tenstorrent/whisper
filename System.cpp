@@ -1440,12 +1440,13 @@ System<URV>::mcmMbInsert(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t 
 template <typename URV>
 bool
 System<URV>::mcmBypass(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t addr,
-                       unsigned size, uint64_t data, unsigned elem, unsigned field, bool cache)
+                       unsigned size, uint64_t data, unsigned elem, unsigned field, bool cache,
+                       bool skipMem)
 {
   if (not mcm_)
     return false;
-  bool ok = (dataCache_ and cache)? hart.template mcmCacheInsert<McmMem::Data>(addr) : true;
-  return ok and mcm_->bypassOp(hart, time, tag, addr, size, data, elem, field, cache);
+  bool ok = (dataCache_ and cache and not skipMem)? hart.template mcmCacheInsert<McmMem::Data>(addr) : true;
+  return ok and mcm_->bypassOp(hart, time, tag, addr, size, data, elem, field, cache, skipMem);
 }
 
 

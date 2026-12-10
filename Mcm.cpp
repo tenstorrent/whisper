@@ -1011,7 +1011,8 @@ Mcm<URV>::mergeBufferInsert(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64
 template <typename URV>
 bool
 Mcm<URV>::bypassOp(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t pa,
-                   unsigned size, uint64_t rtlData, unsigned elemIx, unsigned field, bool cache)
+                   unsigned size, uint64_t rtlData, unsigned elemIx, unsigned field, bool cache,
+                   bool skipMem)
 {
   if (not updateTime("Mcm::writeOp", time))
     return false;
@@ -1060,8 +1061,9 @@ Mcm<URV>::bypassOp(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t pa,
   instr->addMemOp(sysMemOps_.size());
   sysMemOps_.push_back(op);
 
-  result = pokeHartMemory(hart, pa, rtlData, size, cache) and result;
-  
+  if (not skipMem)
+    result = pokeHartMemory(hart, pa, rtlData, size, cache) and result;
+
   instr->complete_ = checkStoreComplete(hartIx, *instr);
   if (instr->complete_)
     {
