@@ -3320,6 +3320,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   uint64_t steePhysAddr = 0;
   pa = pa2 = steePhysAddr = va;
   gpa = 0;
+  bool ioPbmt = false;   // True if the page of the fetch is PBMT=IO.
   if (isRvs() and not mPriv())
     {
       gpa = va;
@@ -3327,6 +3328,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
       if (cause != ExceptionCause::NONE)
 	return cause;
       steePhysAddr = pa;
+      ioPbmt = virtMem_.lastEffectivePbmt() == VirtMem::Pbmt::Io;
     }
 
   if (va & 1)
@@ -3351,9 +3353,10 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
       pa = stee_.clearSecureBits(pa);
     }
 
-  // Check PMA and trap on missing exec permission unless in debug mode program buffer.
+  // Check PMA and trap on missing exec permission unless in debug mode program buffer. A
+  // PBMT=IO page may be configured to not allow fetch.
   auto pma = pmaMgr_.accessPma(pa);
-  if (not pma.isExec())
+  if (not pma.isExec() or (fetchFromIoPbmtAccessFault_ and ioPbmt))
     if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
@@ -3409,6 +3412,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   gpa = pa2;
   auto pi = memory_.getPageIx(pa);
   auto pi2 = memory_.getPageIx(pa2);
+  bool ioPbmt2 = ioPbmt;   // True if the page of the upper half is PBMT=IO.
   if (pi != pi2 and translate)
     {
       auto cause = virtMem_.translateForFetch(va2, privilegeMode(), virtMode(), gpa, pa2);
@@ -3417,6 +3421,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
           va += 2;  // To report faulting portion of fetch.
           return cause;
         }
+      ioPbmt2 = virtMem_.lastEffectivePbmt() == VirtMem::Pbmt::Io;
     }
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
@@ -3445,7 +3450,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
     }
 
   auto pma2 = pmaMgr_.accessPma(pa2);
-  if (not pma2.isExec())
+  if (not pma2.isExec() or (fetchFromIoPbmtAccessFault_ and ioPbmt2))
     if (not exemptedDebugModeFetch(pa2))
       {
         va += 2;  // To report faulting portion of fetch.

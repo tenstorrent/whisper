@@ -33,5 +33,6 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 | `mcm-sc-bypass-order` | That a store-conditional to cacheable memory is judged by the reservation held at its merge-buffer bypass: a write by another hart ordered after the bypass does not fail the SC, and one ordered before it does. |
 | `mcm-self-alias-page-split` | That the memory consistency checks accept a page-crossing load whose two virtual pages map to the same physical page, with a store that depends on it forwarding to a later load (PPO rule 12). |
 | `multihart-time` | That all harts see one consistent time CSR. |
+| `pbmt-io-fetch` | That an instruction fetch from a PBMT=IO page is performed by default, and takes an instruction access fault, also for a page-crossing instruction whose second half is in the IO page, with the memmap tag `fetch_from_io_pbmt_access_fault`. |
 | `smcdeleg-cde-menvcfgh` | That setting menvcfg.CDE enables `scountinhibit`, in RV64 through menvcfg and in RV32 through menvcfgh: no trap from S-mode, a virtual-instruction exception from VS-mode (whisper issue 242). |
 | `smcdeleg-window` | That M-mode accesses to counter state through `sireg*` (Smcdeleg) act as accesses to the counter registers, in RV64 and RV32, with and without an IMSIC. |

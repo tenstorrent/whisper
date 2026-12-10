@@ -709,6 +709,10 @@
                 "allow_amo_in_non_cacheable_regions": {
                     "$ref": "#/definitions/bool_or_bool_string"
                 },
+                "fetch_from_io_pbmt_access_fault": {
+                    "$ref": "#/definitions/bool_or_bool_string",
+                    "description": "When true, an instruction fetch from a page whose PBMT is IO takes an instruction access fault (Svpbmt allows implementations to override additional PMAs). A page-crossing fetch checks the PBMT of each half. Defaults to false: the fetch is performed."
+                },
                 "consoleio": {
                     "$ref": "#/definitions/int_or_hex_string",
                     "description": "Address of the console I/O device: a byte stored to this address is written to the console."

@@ -2784,6 +2784,12 @@ namespace WdRiscv
       syncPmamgrToPmacfg();
     }
 
+    /// If flag is true, an instruction fetch from a page whose PBMT is IO takes an
+    /// instruction access fault (an implementation may override additional PMAs of a page
+    /// with PBMT=IO, Svpbmt). If false (the default), such a fetch is performed.
+    void enableFetchFromIoPbmtAccessFault(bool flag)
+    { fetchFromIoPbmtAccessFault_ = flag; }
+
     /// Allow/disallow IO regions to have AMO.
     void allowAmoInIo(bool flag)
     {
@@ -7604,6 +7610,7 @@ namespace WdRiscv
     bool misalignedLdSt_ = false;  // Useful for performance counters
 
     bool misalAtomicCauseAccessFault_ = true;
+    bool fetchFromIoPbmtAccessFault_ = false;  // Fetch from PBMT=IO page takes access fault.
 
     bool csvTrace_ = false;         // Print trace in CSV format.
 

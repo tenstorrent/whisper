@@ -2197,6 +2197,16 @@ HartConfig::applyMemoryConfig(System<URV>& system, Hart<URV>& hart) const
             }
         }
 
+      tag = "fetch_from_io_pbmt_access_fault";
+      if (memMap.contains(tag))
+        {
+          bool flag = false;
+          if (getJsonBoolean(tag, memMap.at(tag), flag))
+            hart.enableFetchFromIoPbmtAccessFault(flag);
+          else
+            errors++;
+        }
+
       tag = "allow_rsrv_in_io_regions";
       if (memMap.contains(tag))
         {

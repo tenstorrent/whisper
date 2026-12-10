@@ -1,0 +1,11 @@
+{
+  "isa": "rv64imacsu_zicsr_zifencei_svpbmt",
+  "memmap": {
+    "size": "0x100000000", "page_size": 4096,
+    "fetch_from_io_pbmt_access_fault": false,
+    "pma": [
+      { "low": "0x80000000", "high": "0x800fffff",
+        "attribs": [ "read", "write", "exec", "idempotent" ] }
+    ]
+  }
+}
