@@ -54,5 +54,5 @@ int main()
     ++errors;
 
   std::cout << (errors ? "FAILED\n" : "PASSED\n");
-  return errors != 0;
+  return errors != 0;  // NOLINT(clang-analyzer-core.StackAddressEscape): PmaCache::owner_ is only compared, never dereferenced.
 }
