@@ -52,8 +52,8 @@ struct RvbnaFormat
 };
 
 // OCP FP8 formats: E4M3 (bias 7, no infinity) and E5M2 (bias 15, IEEE-like specials).
-inline constexpr RvbnaFormat rvbnaE4m3{3, 4, true};
-inline constexpr RvbnaFormat rvbnaE5m2{2, 5, false};
+inline constexpr RvbnaFormat rvbnaE4m3{.m = 3, .e = 4, .noInf = true};
+inline constexpr RvbnaFormat rvbnaE5m2{.m = 2, .e = 5, .noInf = false};
 
 // Format-independent core of RVBNA. A and B hold the bits of the input operands
 // (LSB-aligned, sign at bit e+m); fmtL and fmtR describe them; q and f are the
@@ -290,8 +290,8 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
   // from the remaining bits after the sign.
   uint32_t m_l = std::numeric_limits<LT>::digits - 1;
   uint32_t m_r = std::numeric_limits<RT>::digits - 1;
-  RvbnaFormat fmtL{m_l, uint32_t(sizeof(LT)*8) - m_l - 1, false};
-  RvbnaFormat fmtR{m_r, uint32_t(sizeof(RT)*8) - m_r - 1, false};
+  RvbnaFormat fmtL{.m = m_l, .e = uint32_t(sizeof(LT)*8) - m_l - 1, .noInf = false};
+  RvbnaFormat fmtR{.m = m_r, .e = uint32_t(sizeof(RT)*8) - m_r - 1, .noInf = false};
 
   uint32_t q = std::numeric_limits<OT>::digits;         // Significand bit count
   uint32_t f = (sizeof(OT) * 8) - q;                    // Exp bit-count
