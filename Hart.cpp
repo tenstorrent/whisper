@@ -353,7 +353,13 @@ Hart<URV>::setupVirtMemCallbacks()
       }
 
     auto pma = pmaMgr_.accessPma(addr);
-    if (not pma.isRead() or  (noPtesInIo_ and pma.isIo()))
+    pma = overridePmaWithPbmt(pma, virtMem_.lastPbmt());
+
+    // Some harts allow PTEs to be in IO or NC regions. Fail if not allowed.
+    if ((noPtesInIo_ and pma.isIo()) or (noPtesInNc_ and pma.isNc()))
+      return false;
+
+    if (not pma.isRead())
       return false;
 
     // Proceed with normal memory read based on size.

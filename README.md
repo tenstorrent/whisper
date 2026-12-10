@@ -804,6 +804,13 @@ When true, a page table walk that reads a page table entry (PTE) located in an I
 region (as defined by the PMAs) fails with an access fault. When false, PTEs in IO
 regions are read normally. Default is false.
 
+###  no_ptes_in_nc_regions
+When true, a page table walk that reads a page table entry (PTE) located in a
+non-cacheable (NC) region (as defined by the PMAs, after PBMT override) fails with an
+access fault. IO regions are non-cacheable and are therefore also covered. When false,
+PTEs in NC regions are read normally. Default is false. Note that an A/D-bit update
+of a PTE in an NC or IO region always fails, independent of this tag.
+
 ###  misal_on_cacheability_cross
 When true, a load, store or AMO that crosses a page boundary into a page with
 different cacheability (cacheable vs. non-cacheable, after PBMT override) takes a

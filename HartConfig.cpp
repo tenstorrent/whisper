@@ -2851,6 +2851,14 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       hart.configNoPtesInIo(flag);
     }
 
+  // Fault page table walks that access PTEs in non-cacheable regions.
+  tag = "no_ptes_in_nc_regions";
+  if (config_ -> contains(tag))
+    {
+      getJsonBoolean(tag, config_ ->at(tag), flag) or errors++;
+      hart.configNoPtesInNc(flag);
+    }
+
   // Enable performance counters.
   tag = "enable_performance_counters";
   if (config_ -> contains(tag))

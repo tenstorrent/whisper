@@ -853,6 +853,12 @@ namespace WdRiscv
     void configNoPtesInIo(bool flag)
     { noPtesInIo_ = flag; }
 
+    /// If flag is true, a page table walk (implicit access to a PTE) that targets a
+    /// non-cacheable (NC) region faults.  Otherwise PTEs in NC regions are accessed
+    /// normally.
+    void configNoPtesInNc(bool flag)
+    { noPtesInNc_ = flag; }
+
     /// Get the values of the three components of the given debug
     /// trigger. Return true on success and false if trigger is out of
     /// bounds.
@@ -7990,6 +7996,8 @@ namespace WdRiscv
 
     bool noPtesInIo_ = false;            // If true fault on translation process
                                          // accessing PTEs in IO regions.
+    bool noPtesInNc_ = false;            // If true fault on translation process
+                                         // accessing PTEs in NC regions.
 
     // For lockless handling of MIP. We assume the software won't
     // trigger multiple interrupts while handling. To be cleared when
