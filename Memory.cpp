@@ -1159,7 +1159,7 @@ Memory::loadSnapshot_gzip(const std::string & filename,
       assert((blk.first & 3) == 0);
       assert((remainingSize & 3) == 0);
       assert(prevAddr <= blk.first);
-      temp.resize(maxChunk);
+      temp.resize(maxChunk / sizeof(uint32_t));
       prevAddr = blk.first + blk.second;
       uint64_t addr = blk.first;
 
