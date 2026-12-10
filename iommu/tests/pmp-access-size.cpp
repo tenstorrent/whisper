@@ -28,23 +28,30 @@ int main()
   bool defined = iommu.definePmpRegs(pmpcfgAddr, 2, pmpaddrAddr, 16);
   defined = defined and iommu.write(pmpaddrAddr, 8, (page >> 2) | 0x1ff);
   defined = defined and iommu.write(pmpcfgAddr, 8, 0x1f);
-  check("PMP configuration", defined) or ++errors;
+  if (not check("PMP configuration", defined))
+    ++errors;
 
   uint64_t data = 0;
   bool corrupted = false;
   constexpr uint64_t lastWord = page + 0xffc;
 
-  check("4-byte write to last word of the PMP page is allowed", iommu.memWrite(lastWord, 4, false, 0x12345678)) or ++errors;
+  if (not check("4-byte write to last word of the PMP page is allowed", iommu.memWrite(lastWord, 4, false, 0x12345678)))
+    ++errors;
 
-  check("4-byte read of last word of the PMP page is allowed", iommu.memRead(lastWord, 4, false, data, corrupted) and data == 0x12345678) or ++errors;
+  if (not check("4-byte read of last word of the PMP page is allowed", iommu.memRead(lastWord, 4, false, data, corrupted) and data == 0x12345678))
+    ++errors;
 
-  check("8-byte write at last double word of the page is allowed", iommu.memWrite(page + 0xff8, 8, false, 1)) or ++errors;
+  if (not check("8-byte write at last double word of the page is allowed", iommu.memWrite(page + 0xff8, 8, false, 1)))
+    ++errors;
 
-  check("8-byte write crossing the end of the PMP page is denied", not iommu.memWrite(lastWord, 8, false, 1)) or ++errors;
+  if (not check("8-byte write crossing the end of the PMP page is denied", not iommu.memWrite(lastWord, 8, false, 1)))
+    ++errors;
 
-  check("8-byte read crossing the end of the PMP page is denied", not iommu.memRead(lastWord, 8, false, data, corrupted)) or ++errors;
+  if (not check("8-byte read crossing the end of the PMP page is denied", not iommu.memRead(lastWord, 8, false, data, corrupted)))
+    ++errors;
 
-  check("4-byte write past the PMP page is denied", not iommu.memWrite(page + 0x1000, 4, false, 1)) or ++errors;
+  if (not check("4-byte write past the PMP page is denied", not iommu.memWrite(page + 0x1000, 4, false, 1)))
+    ++errors;
 
   std::cout << (errors ? "FAILED\n" : "PASSED\n");
   return errors != 0;
