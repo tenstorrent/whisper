@@ -925,8 +925,14 @@ CsRegs<URV>::readSireg(URV sel, URV& value, PrivilegeMode /*pm*/, bool virtMode)
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return readCtrSource(sel, value);
 
+  if (not imsic_ and isIprioArraySelect(sel))
+    {
+      // Without an IMSIC the supervisor-level iprio array is read-only zero.
+      return sizeof(URV) != 8 or (sel & 1) == 0;
+    }
+
   // Can't access counters in S-mode if ZICNTR is not enabled.
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   // Can't access counters in S-mode if ZIHPM is not enabled.
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
@@ -973,7 +979,7 @@ CsRegs<URV>::readSireg2(URV sel, URV& value, PrivilegeMode /*pm*/, bool virtMode
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return readCtrTarget(sel, value);
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -1032,7 +1038,7 @@ CsRegs<URV>::readSireg4(URV sel, URV& value, PrivilegeMode /*pm*/, bool virtMode
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return true;  // sireg4 is read-only 0 for the CTR entry-register range.
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -1060,7 +1066,7 @@ CsRegs<URV>::readSireg5(URV sel, URV& value, PrivilegeMode /*pm*/, bool virtMode
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return true;  // sireg5 is read-only 0 for the CTR entry-register range.
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -4195,7 +4201,10 @@ CsRegs<URV>::writeSireg(CsrNumber num, PrivilegeMode /*pm*/, bool virtMode, URV 
       return true;
     }
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (not imsic_ and isIprioArraySelect(sel))
+    return sizeof(URV) != 8 or (sel & 1) == 0;  // Read-only zero: the write is ignored.
+
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -4263,7 +4272,7 @@ CsRegs<URV>::writeSireg2(CsrNumber num, PrivilegeMode /*pm*/, bool virtMode, URV
       return true;
     }
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -4342,7 +4351,7 @@ CsRegs<URV>::writeSireg4(CsrNumber num, PrivilegeMode /*pm*/, bool virtMode, URV
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return true;  // sireg4 is read-only 0 for the CTR entry-register range: ignore the write.
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -4369,7 +4378,7 @@ CsRegs<URV>::writeSireg5(CsrNumber num, PrivilegeMode /*pm*/, bool virtMode, URV
   if ((smctrOn_ or ssctrOn_) and isCtrEntrySelect(sel))
     return true;  // sireg5 is read-only 0 for the CTR entry-register range: ignore the write.
 
-  if (sel <= 0x42 and not zicntrOn_)
+  if (sel >= 0x40 and sel <= 0x42 and not zicntrOn_)
     return false;
   if (sel >= 0x43 and sel <= 0x5f and not zihpmOn_)
     return false;
@@ -9493,7 +9502,7 @@ CsRegs<URV>::isStateEnabled(CsrNumber num, PrivilegeMode pm, bool vm) const
                   // use ACLIC bit (53) instead so S-mode access can be enabled.
                   if (aclic_)
                     rseb.bits_.ACLIC = 1;
-                  else
+                  else if (imsic_)
                     rseb.bits_.IMSIC = 1;
                 }
               if (select >= 0x1000 and select <= 0x10ff and aclic_)
@@ -9509,8 +9518,12 @@ CsRegs<URV>::isStateEnabled(CsrNumber num, PrivilegeMode pm, bool vm) const
             {
               // Only sireg/vsireg reach IMSIC state. sireg2-sireg6 with vsiselect in
               // 0x70-0xFF are inaccessible whatever mstateen0.IMSIC holds: only CSRIND
-              // overrides that rule (AIA CSRs.adoc, aia#103).
-              if (select >= 0x70 and select <= 0xff and (num == CN::SIREG or num == CN::VSIREG))
+              // overrides that rule (AIA CSRs.adoc, aia#103). The bit is required where the
+              // hart has an IMSIC (whose state it enables) or an ACLIC (the ACLIC
+              // specification, not modelled here, governs its VS-level access). With neither
+              // there is no IMSIC state, which Smstateen does not affect.
+              if (select >= 0x70 and select <= 0xff and (num == CN::SIREG or num == CN::VSIREG)
+                  and (imsic_ or aclic_))
                 rseb.bits_.IMSIC = 1;
               if (select >= 0x200 and select <= 0x2ff)
                 rseb.bits_.CTR = 1;  // CTR logical entries (ctrsource/ctrtarget/ctrdata)
@@ -9523,15 +9536,16 @@ CsRegs<URV>::isStateEnabled(CsrNumber num, PrivilegeMode pm, bool vm) const
   else if (num == CN::MISELECT or num == CN::MIREG or num == CN::MIREG2 or
 	   num == CN::MTOPEI or num == CN::MTOPI or
 	   num == CN::MVIEN or num == CN::MVIP or num == CN::MIDELEGH or num == CN::MIEH or
-	   num == CN::MVIENH or num == CN::MVIPH or num == CN::MIPH or num == CN::VSTOPEI)
+	   num == CN::MVIENH or num == CN::MVIPH or num == CN::MIPH)
     rseb.bits_.IMSIC = 1;
-  else if (num == CN::STOPEI)
+  else if (num == CN::STOPEI or num == CN::VSTOPEI)
     {
       // ACLIC and IMSIC are mutually exclusive.  When ACLIC is present, bit 58
       // (IMSIC) is RO-zero, making stopei inaccessible; use bit 53 (ACLIC) instead.
-      if (aclic_)
+      // With neither an IMSIC nor an ACLIC there is no state for the bit to enable.
+      if (aclic_ and num == CN::STOPEI)
         rseb.bits_.ACLIC = 1;
-      else
+      else if (imsic_ or aclic_)
         rseb.bits_.IMSIC = 1;
     }
   if (num == CN::SIPH or num == CN::SIEH or num == CN::STOPI or num == CN::HIDELEGH or
