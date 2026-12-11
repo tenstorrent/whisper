@@ -31,6 +31,7 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 | `imsic-csr-race` | That `mtopei`/`mireg` CSR accesses are atomic with respect to MSIs from another hart. |
 | `interrupt-generator` | That the simple interrupt generator's registers raise and lower MIP and HGEIP bits and take access faults like the Sail model's, in RV64 and RV32, with and without H. |
 | `mcm-sc-bypass-order` | That a store-conditional to cacheable memory is judged by the reservation held at its merge-buffer bypass: a write by another hart ordered after the bypass does not fail the SC, and one ordered before it does. |
+| `mcm-size0-bypass` | That a size-0 cacheable bypass (a `cbo.flush`) does not allocate the line in the MCM data cache model: a later non-cacheable store followed by an `mdfetch`/`mdwriteback` of the line must not be overwritten by a stale model line. |
 | `mcm-self-alias-page-split` | That the memory consistency checks accept a page-crossing load whose two virtual pages map to the same physical page, with a store that depends on it forwarding to a later load (PPO rule 12). |
 | `multihart-time` | That all harts see one consistent time CSR. |
 | `pbmt-io-fetch` | That an instruction fetch from a PBMT=IO page is performed by default, and takes an instruction access fault, also for a page-crossing instruction whose second half is in the IO page, with the memmap tag `fetch_from_io_pbmt_access_fault`. |

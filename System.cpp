@@ -1445,7 +1445,10 @@ System<URV>::mcmBypass(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t ad
 {
   if (not mcm_)
     return false;
-  bool ok = (dataCache_ and cache and not skipMem)? hart.template mcmCacheInsert<McmMem::Data>(addr) : true;
+  // A size-0 bypass (cbo.flush/clean/inval) carries no data. Do not allocate the line in the
+  // model: the RTL holds no copy, and a later bypass to memory only (non-cacheable store)
+  // would leave a stale line that an mdwriteback writes over the store.
+  bool ok = (dataCache_ and cache and not skipMem and size != 0)? hart.template mcmCacheInsert<McmMem::Data>(addr) : true;
   return ok and mcm_->bypassOp(hart, time, tag, addr, size, data, elem, field, cache, skipMem);
 }
 
