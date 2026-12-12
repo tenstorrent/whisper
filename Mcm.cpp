@@ -1383,10 +1383,7 @@ Mcm<URV>::hasUndrainedBytes(const McmInstr& instr, uint64_t low, uint64_t high) 
             }
         }
 
-      for (const auto& [pa, count] : byteCover)
-        if (count)
-          return true;
-      return false;
+      return std::ranges::any_of(byteCover, [](const auto& entry) { return entry.second != 0; });
     }
 
   // Bytes of a scalar store/AMO come from physAddr_ and, for a page-crossing access,
