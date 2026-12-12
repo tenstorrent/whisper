@@ -1227,7 +1227,8 @@ namespace WdRiscv
     /// SISELECT/VSISELECT also CTR (see isCtrSelect) and Smcdeleg.
     bool isImsicSelectStrict(CsrNumber iselect, URV sel) const;
 
-    /// Return true if sel is in the range 0x30-0x3F of the machine-level iprio array.
+    /// Return true if sel is in the range 0x30-0x3F of the machine- and supervisor-level
+    /// iprio arrays.
     static bool isIprioArraySelect(URV sel)
     { return sel >= 0x30 and sel <= 0x3f; }
 

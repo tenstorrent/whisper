@@ -13899,9 +13899,7 @@ Hart<URV>::vsSiregInaccessible(CsrNumber csr) const
   URV sel = 0;
   if (not peekCsr(CsrNumber::VSISELECT, sel))
     return false;
-  if (sel >= 0x70 and sel <= 0xff)
-    return true;
-  return sel >= 0x30 and sel <= 0x3f and csr != CsrNumber::SIREG;
+  return (sel >= 0x30 and sel <= 0x3f) or (sel >= 0x70 and sel <= 0xff);
 }
 
 
@@ -14128,16 +14126,28 @@ Hart<URV>::imsicTrap(const DecodedInst* di, CsrNumber csr, bool virtMode)
         }
       // Valid ACLIC access — fall through to return true.
     }
-  else if (csr == CN::MIREG and not virtMode and mPriv() and csRegs_.isIprioArraySelect(csRegs_.peekMiselect()))
+  else if ((csr == CN::MIREG and not virtMode and mPriv() and
+            csRegs_.isIprioArraySelect(csRegs_.peekMiselect())) or
+           (csr == CN::SIREG and not virtMode and not uPriv() and
+            csRegs_.isIprioArraySelect(peekCsr(CN::SISELECT))))
     {
-      // Smaia without an IMSIC: the machine-level iprio array exists (read-only zero).
-      // Odd selects of RV64 raise illegal instruction in CsRegs::readMireg/writeMireg.
+      // Smaia without an IMSIC: the machine- and supervisor-level iprio arrays exist
+      // (read-only zero). Odd selects of RV64 raise illegal instruction in
+      // CsRegs::readMireg/writeMireg and CsRegs::readSireg/writeSireg.
       return false;
     }
   else if (csr == CN::MTOPEI or csr == CN::STOPEI or csr == CN::VSTOPEI or
            isIregCsr(csr))
     {
-      illegalInst(di);
+      // Without an IMSIC no guest interrupt file exists, so the VS-level stopei (really
+      // vstopei) and the sireg* (really vsireg*) at vsiselect 0x30-0x3F and 0x70-0xFF are
+      // inaccessible at VS level: a virtual instruction. Every other access is illegal.
+      bool vsInaccessible = virtMode and (csr == CN::STOPEI or csr == CN::VSTOPEI or
+                                          vsSiregInaccessible(csr));
+      if (vsInaccessible)
+        virtualInst(di);
+      else
+        illegalInst(di);
       return true;
     }
 
