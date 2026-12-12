@@ -1,0 +1,14 @@
+{
+  "isa": "rv64imafdsuv_zicsr_zifencei_zicbom",
+  "memmap": {
+    "size": "0x100000000", "page_size": 4096,
+    "pma": [
+      { "low": "0x80000000", "high": "0x8000403f",
+        "attribs": [ "read", "write", "exec", "idempotent", "misal_ok" ] },
+      { "low": "0x80004040", "high": "0x800040bf",
+        "attribs": [ "read", "write", "exec", "amo", "rsrv", "idempotent", "misal_ok", "cacheable" ] },
+      { "low": "0x800040c0", "high": "0x800fffff",
+        "attribs": [ "read", "write", "exec", "idempotent", "misal_ok" ] }
+    ]
+  }
+}

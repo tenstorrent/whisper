@@ -502,6 +502,10 @@ namespace WdRiscv
 
     bool checkCmo(Hart<URV>& bart, const McmInstr& instr) const;
 
+    /// Return true if a byte of the given store/AMO instruction in the physical
+    /// address range [low, high) has not been written (drained) yet.
+    bool hasUndrainedBytes(const McmInstr& instr, uint64_t low, uint64_t high) const;
+
     uint64_t latestOpTime(const McmInstr& instr) const
     {
       if (not instr.complete_)
