@@ -363,6 +363,9 @@ Mcm<URV>::getLdStDataVectors(const Hart<URV>& hart, const McmInstr& instr,
   unsigned elemSize = info.elemSize_;
   assert(elemSize != 0);
   unsigned elemsPerVec = hart.vecRegSize() / elemSize;
+  assert(elemsPerVec > 0);
+  if (elemsPerVec == 0)
+    return 0;
 
   // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
   std::array<bool, 32> referenced; referenced.fill(false);
@@ -476,6 +479,9 @@ Mcm<URV>::updateVecLoadDependencies(const Hart<URV>& hart, const McmInstr& instr
   unsigned elemSize = info.elemSize_;
   assert(elemSize != 0);
   unsigned elemsPerVec = hart.vecRegSize() / elemSize;
+  assert(elemsPerVec > 0);
+  if (elemsPerVec == 0)
+    return;
 
   bool unitStride = isUnitStride(info);
   bool stride0 = info.isStrided_ and info.stride_ == 0 and info.fields_ == 0;
