@@ -4,7 +4,7 @@
 # Any RISC-V gcc will do, the test doesn't use a libc.
 TOOLCHAIN ?= riscv64-unknown-linux-gnu-
 CC        = $(TOOLCHAIN)gcc
-NM        = $(TOOLCHAIN)nm
+NM        = nm
 CFLAGS    = -nostdlib -T test.ld
 # Silence the RWX segment warning, if the linker is new enough to give it.
 CFLAGS   += $(shell $(CC) -Wl,--no-warn-rwx-segments -Wl,--version >/dev/null 2>&1 && echo -Wl,--no-warn-rwx-segments)
@@ -25,6 +25,7 @@ test.elf: test.S test.ld
 # vsetvli results (SEW 8, 16, 32, 64) with EXPECTED.
 define run
 	@a=$$($(NM) test.elf | awk '$$3=="results"{print $$1}'); \
+	if [ -z "$$a" ]; then echo "FAIL: symbol results not found in test.elf"; exit 1; fi; \
 	got=$$(printf 'run\npeek m 0x%s\npeek m 0x%x\npeek m 0x%x\npeek m 0x%x\nquit\n' $$a $$((0x$$a+8)) $$((0x$$a+16)) $$((0x$$a+24)) | \
 	  $(WHISPER) --isa $(1) --tohost 0x80002000 --interactive test.elf 2>&1 | \
 	  awk '/^0x/ { v = $$NF; sub(/^0x0*/, "", v); printf "%d", (v == "" ? 0 : v + 0) }'); \
