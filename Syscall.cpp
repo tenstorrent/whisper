@@ -1304,7 +1304,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	  {
 	    // RV32 Linux _llseek(fd, offset_high, offset_low, loff_t* result, whence): the new
 	    // position is written to *result and 0 is returned.
-	    off_t offset = off_t((uint64_t(a1) << 32) | uint64_t(a2));
+	    auto offset = off_t((uint64_t(a1) << 32) | uint64_t(a2));
 	    URV rvResult = a3;
 	    int whence = SRV(hart.peekIntReg(14));
 	    errno = 0;
@@ -1365,7 +1365,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	uint64_t off64 = a3;
 	if (sizeof(URV) == 4 and linux_)
 	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
-	off_t offset = off_t(off64);
+	auto offset = off_t(off64);
 
 	std::vector<uint8_t> temp(count);
 
@@ -1388,7 +1388,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	uint64_t off64 = a3;
 	if (sizeof(URV) == 4 and linux_)
 	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
-	off_t offset = off_t(off64);
+	auto offset = off_t(off64);
 
         std::vector<uint8_t> temp(count);
         if (readHartMemory(hart, buffAddr, temp, count) != count)
@@ -1555,8 +1555,6 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
       return 0;
 
     case 258:  // hwprobe: not supported, callers fall back.
-      return SRV(-ENOSYS);
-
     case 293:  // rseq: not supported, glibc copes with ENOSYS.
       return SRV(-ENOSYS);
 
@@ -1597,7 +1595,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
           {
             uint64_t cur = ~uint64_t(0), max = ~uint64_t(0);
             if (resource == 3)  // RLIMIT_STACK
-              cur = 8*1024*1024;
+              cur = uint64_t(8)*uint64_t(1024)*uint64_t(1024);
             if (not hart.pokeMemory(oldLim, cur, true) or
                 not hart.pokeMemory(oldLim + 8, max, true))
               return SRV(-EFAULT);
@@ -1613,7 +1611,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
         if (not copyRvString(hart, a1, path))
           return SRV(-EINVAL);
         int flags = SRV(a2);
-        unsigned mask = unsigned(a3);
+        auto mask = unsigned(a3);
         URV rvBuff = hart.peekIntReg(14);  // Fifth argument (a4).
 
         // The host kernel statx layout is the same as the RISCV one.
@@ -1623,7 +1621,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
         if (rc < 0)
           return SRV(-errno);
         for (size_t i = 0; i < buff.size(); ++i)
-          if (not hart.pokeMemory(rvBuff + i, uint8_t(buff[i]), true))
+          if (not hart.pokeMemory(rvBuff + i, uint8_t(buff.at(i)), true))
             return SRV(-EFAULT);
         return 0;
       }
