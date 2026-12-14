@@ -39,3 +39,4 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 | `pbmt-io-fetch` | That an instruction fetch from a PBMT=IO page is performed by default, and takes an instruction access fault, also for a page-crossing instruction whose second half is in the IO page, with the memmap tag `fetch_from_io_pbmt_access_fault`. |
 | `smcdeleg-cde-menvcfgh` | That setting menvcfg.CDE enables `scountinhibit`, in RV64 through menvcfg and in RV32 through menvcfgh: no trap from S-mode, a virtual-instruction exception from VS-mode (whisper issue 242). |
 | `smcdeleg-window` | That M-mode accesses to counter state through `sireg*` (Smcdeleg) act as accesses to the counter registers, in RV64 and RV32, with and without an IMSIC. |
+| `zve32x-sew` | That with Zve32x or Zve32f in the ISA string a vsetvli with SEW=64 sets vill, and that it does not when Zve64x, Zve64f or Zve64d is also present. |

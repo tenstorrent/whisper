@@ -1188,6 +1188,13 @@ Hart<URV>::resetVector()
                           );
         }
 
+      // Zve32x has ELEN=32: SEW greater than 32 is illegal unless a wider Zve extension
+      // (Zve64x, Zve64f, or Zve64d) is also enabled.
+      if (isa_.isEnabled(RvExtension::Zve32x) and
+          not (isa_.isEnabled(RvExtension::Zve64x) or isa_.isEnabled(RvExtension::Zve64f) or
+               isa_.isEnabled(RvExtension::Zve64d)))
+        vecRegs_.limitLegalMaxElemBytes(4);
+
       unsigned bytesPerReg = vecRegs_.bytesPerRegister();
       if (hartIx_ == 0 and bytesPerReg < isaBytesPerReg)
         cerr << "Warning: The ISA string requires a vector register size of at least "

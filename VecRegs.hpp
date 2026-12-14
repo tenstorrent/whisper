@@ -986,6 +986,11 @@ namespace WdRiscv
       return {&data_.at(size_t(vecIx)*bytesPerReg_), bytesPerReg_};
     }
 
+    /// Make illegal every element-width/group-multiplier combination whose element width
+    /// is greater than maxBytes bytes. This only clears entries of legalConfigs_ and
+    /// is used to restrict the legal SEWs to those of the Zve32x extension (ELEN=32).
+    void limitLegalMaxElemBytes(unsigned maxBytes);
+
     /// It is convenient to construct an empty register file (bytesPerReg = 0)
     /// and configure it later. Old configuration is lost. Register of
     /// newly configured file are initialized to zero.
