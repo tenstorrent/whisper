@@ -786,6 +786,13 @@ Hart<URV>::processExtensions(bool verbose)
     enableSvinval(true);
   if (isa_.isEnabled(RvExtension::Svnapot))
     enableTranslationNapot(true);
+  if (isa_.isEnabled(RvExtension::Svpbmt) and mxlen_ == 32)
+    {
+      // The PBMT field is in bits 62:61 of a PTE: Svpbmt is only defined for RV64.
+      if (hartIx_ == 0)
+        std::cerr << "Warning: Extension Svpbmt is not supported on RV32 -- ignored\n";
+      isa_.enable(RvExtension::Svpbmt, false);
+    }
   if (isa_.isEnabled(RvExtension::Svpbmt))
     enableTranslationPbmt(true);
   if (isa_.isEnabled(RvExtension::Svadu))
