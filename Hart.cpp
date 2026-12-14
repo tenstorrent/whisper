@@ -560,7 +560,17 @@ Hart<URV>::checkPmpCsrs() const
       for (unsigned ix = 0; ix < 16; ++ix)
         {
           auto num = CsRegs<URV>::advance(CsrNumber::PMPCFG0, ix);
-          if (csRegs_.isImplemented(num) or (ix % 2) != 0)
+          if ((ix % 2) != 0)
+            {
+              // Odd numbered PMPCFG CSRs do not exist in RV64.
+              if (csRegs_.isImplemented(num))
+                {
+                  cerr << "Error: Odd numbered PMPCFG" << ix << " CSR should not be implemented in RV64.\n";
+                  return false;
+                }
+              continue;
+            }
+          if (csRegs_.isImplemented(num))
             continue;
           cerr << "Error: CSR PMPCFG" << ix << " is marked not implemented in the config file.\n";
           cerr << "Error: All even numbered PMPCFG CSRs must be implemented.\n";
