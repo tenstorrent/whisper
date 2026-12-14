@@ -799,6 +799,15 @@ instructions will trigger an exception.
 When true, makes misaligned data exceptions have priority over page and access
 fault exceptions. Default is true.
 
+###  csr_config_masks_override_default
+When true, the `mask` and `poke_mask` values defined in the `csr` section of the
+configuration file override the default masks that Whisper derives from the ISA string
+(e.g. the MSTATUS bits that depend on extensions such as Smdbltrp/Ssdbltrp, and the
+read-only-zero MSTATUS.SUM/MXR/TVM of a core that only supports Bare translation).
+The configuration file must then define every bit that is writable, including the ones
+an enabled extension adds (e.g. MSTATUS.MDT and MSTATUS.SDT). When false, the default
+masks override the ones of the configuration file for those bits. Default is false.
+
 ###  no_ptes_in_io_regions
 When true, a page table walk that reads a page table entry (PTE) located in an IO
 region (as defined by the PMAs) fails with an access fault. When false, PTEs in IO

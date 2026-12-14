@@ -3712,6 +3712,31 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       hart.setMapIllegalPrivilegeToLowest(flag);
     }
 
+  // Needs the configured address translation modes. With csr_config_masks_override_default,
+  // mask values defined by the user configuration file take precedence. Otherwise, this is
+  // done by Hart::configIsa.
+  if (not csrConfigMasksOverrideDefault())
+    return errors == 0;
+
+  auto userDefined = [this](CsrNumber csrn, bool poke) {
+    if (not config_->contains("csr"))
+      return false;
+    const auto& csrs = config_->at("csr");
+    if (not csrs.is_object())
+      return false;
+    // SSTATUS is a restricted view of MSTATUS: a user mask of MSTATUS also applies to it.
+    std::string_view tag = poke? "poke_mask" : "mask";
+    for (std::string_view name : { "mstatus", "sstatus" })
+      {
+        if (csrn == CsrNumber::MSTATUS and name == "sstatus")
+          continue;
+        if (csrs.contains(name) and csrs.at(name).is_object() and csrs.at(name).contains(tag))
+          return true;
+      }
+    return false;
+  };
+  hart.clearBareOnlyMstatusBits(userDefined);
+
   return errors == 0;
 }
 
@@ -4069,22 +4094,24 @@ HartConfig::configHarts(System<URV>& system, bool userMode, bool verbose,
 {
   userMode = userMode or this->userModeEnabled();
 
-#if 0
   // If the MISA CSR is not configured by the user, then auto configure it to match the
   // ISA string.
   bool updateMisa = not hasCsrConfig("misa");
-#endif
+
+  // If true, the ISA is configured before the CSR section of the config file is applied so
+  // that the masks of the config file override the default masks. Otherwise, the ISA is
+  // configured after (in Session::configureSystem) and the default masks win.
+  bool masksOverride = csrConfigMasksOverrideDefault();
 
   // Apply JSON configuration to each hart.
   for (unsigned i = 0; i < system.hartCount(); ++i)
     {
       Hart<URV>& hart = *system.ithHart(i);
 
-#if 0
-      if (not isa.empty())
+      hart.setCsrConfigMasksOverrideDefault(masksOverride);
+      if (masksOverride and not isa.empty())
 	if (not hart.configIsa(isa, updateMisa))
 	  return false;
-#endif
 
       if (not applyConfig(hart, userMode, verbose, isa))
 	return false;
@@ -4544,6 +4571,17 @@ HartConfig::getMisaReset(uint64_t& val) const
 
   val = resetVal;
   return true;
+}
+
+
+bool
+HartConfig::csrConfigMasksOverrideDefault() const
+{
+  std::string_view tag = "csr_config_masks_override_default";
+  bool flag = false;
+  if (config_ and config_->contains(tag))
+    getJsonBoolean(tag, config_->at(tag), flag);
+  return flag;
 }
 
 

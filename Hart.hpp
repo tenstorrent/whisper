@@ -405,6 +405,19 @@ namespace WdRiscv
     /// for linux/newlib emulation).
     bool configIsa(std::string_view string, bool updateMisa);
 
+    /// If flag is true, the CSR masks of the configuration file override the default masks
+    /// (configIsa is then called before the CSR configuration is applied and the Bare-only
+    /// MSTATUS clearing is done by clearBareOnlyMstatusBits). Default is false.
+    void setCsrConfigMasksOverrideDefault(bool flag)
+    { csrMasksOverride_ = flag; }
+
+    /// If only Bare address translation is supported (call after the configured
+    /// translation modes are applied), make MSTATUS/SSTATUS SUM, MXR and TVM read-only
+    /// zero by clearing them from the write and poke masks. The predicate takes a CSR
+    /// number and a flag (true for the poke mask, false for the write mask) and returns
+    /// true if the user configuration file defines that mask: it is then left alone.
+    void clearBareOnlyMstatusBits(const std::function<bool(CsrNumber, bool)>& userDefined);
+
     /// Enable/disable matching all addresses in a load/store access
     /// for debug triggering.
     void configAllDataAddrTrigger(bool flag)
@@ -7890,6 +7903,7 @@ namespace WdRiscv
 
     VirtMem virtMem_;
     Isa isa_;
+    bool csrMasksOverride_ = false;  // See setCsrConfigMasksOverrideDefault.
     Decoder decoder_;
     Disassembler disas_;
     std::shared_ptr<TT_IMSIC::Imsic> imsic_;
