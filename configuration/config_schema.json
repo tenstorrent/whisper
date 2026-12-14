@@ -970,6 +970,10 @@
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "Fault a page table walk that reads a PTE in an IO region"
         },
+        "csr_config_masks_override_default": {
+            "$ref": "#/definitions/bool_or_bool_string",
+            "description": "When true, the CSR masks (mask, poke_mask) defined in the config file override the default masks derived from the ISA string. Default is false"
+        },
         "no_ptes_in_nc_regions": {
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "Fault a page table walk that reads a PTE in a non-cacheable (including IO) region"

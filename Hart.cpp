@@ -5789,29 +5789,44 @@ Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
   // user config file (e.g. whisper.json) are applied, and overrides them for these bits.
   csRegs_.setDefaultMasks(isa_);
 
+  // The Bare-only clearing of MSTATUS.SUM/MXR/TVM needs the configured address translation
+  // modes. If the config masks override the default masks, this is done by
+  // HartConfig::applyConfig (after the config is applied) so that the user masks can win.
+  if (not csrMasksOverride_)
+    clearBareOnlyMstatusBits([](CsrNumber, bool) { return false; });
+
+  return true;
+}  
+
+
+template <typename URV>
+void
+Hart<URV>::clearBareOnlyMstatusBits(const std::function<bool(CsrNumber, bool)>& userDefined)
+{
   // MSTATUS.SUM, MXR and TVM are read-only zero if SATP.MODE is read-only zero (only
   // Bare supported).
   using SM = SvMode;
   bool bareOnly = true;
   for (auto mode : { SM::Sv32, SM::Sv39, SM::Sv48, SM::Sv57, SM::Sv64 })
     bareOnly = bareOnly and not virtMem_.isModeSupported(mode);
-  if (bareOnly)
-    {
-      MstatusFields<URV> roz{0};
-      roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
-      for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
-        {
-          auto csr = csRegs_.findCsr(csrn);
-          if (csr)
-            {
-              csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
-              csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
-            }
-        }
-    }
+  if (not bareOnly)
+    return;
 
-  return true;
-}  
+  MstatusFields<URV> roz{0};
+  roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
+  for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
+    {
+      auto csr = csRegs_.findCsr(csrn);
+      if (not csr)
+        continue;
+
+      // A mask defined in the user configuration file takes precedence.
+      if (not userDefined(csrn, false /*poke*/))
+        csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
+      if (not userDefined(csrn, true /*poke*/))
+        csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
+    }
+}
 
 
 template <typename URV>
