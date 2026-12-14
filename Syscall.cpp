@@ -1002,6 +1002,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
      {291,  "statx"},
      {293,  "rseq"},
      {403,  "clock_gettime64"},
+     {422,  "futex_time64"},
      {435,  "clone3"},
      {1024, "open"},
      {1025, "link"},
@@ -1184,9 +1185,9 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 
     case 46:       // ftruncate
       {
-        // RV32: the 64-bit length is in the pair a1 (low), a2 (high).
+        // RV32 Linux (newlib passes a single register): the 64-bit length is in the pair a1 (low), a2 (high).
         uint64_t len = a1;
-        if (sizeof(URV) == 4)
+        if (sizeof(URV) == 4 and linux_)
           len |= uint64_t(a2) << 32;
         errno = 0;
         SRV rc =  ftruncate(effectiveFd(SRV(a0)), off_t(len));
@@ -1299,9 +1300,9 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
       {
 	int fd = effectiveFd(a0);
 
-	if (sizeof(URV) == 4)
+	if (sizeof(URV) == 4 and linux_)
 	  {
-	    // RV32 _llseek(fd, offset_high, offset_low, loff_t* result, whence): the new
+	    // RV32 Linux _llseek(fd, offset_high, offset_low, loff_t* result, whence): the new
 	    // position is written to *result and 0 is returned.
 	    off_t offset = off_t((uint64_t(a1) << 32) | uint64_t(a2));
 	    URV rvResult = a3;
@@ -1360,9 +1361,9 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	int fd = effectiveFd(SRV(a0));
 	uint64_t buffAddr = a1;
 	size_t count = a2;
-	// RV32: the 64-bit offset is in the pair a3 (low), a4 (high).
+	// RV32 Linux (newlib passes a single register): the 64-bit offset is in the pair a3 (low), a4 (high).
 	uint64_t off64 = a3;
-	if (sizeof(URV) == 4)
+	if (sizeof(URV) == 4 and linux_)
 	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
 	off_t offset = off_t(off64);
 
@@ -1383,9 +1384,9 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 
 	uint64_t buffAddr = a1;
 	size_t count = a2;
-	// RV32: the 64-bit offset is in the pair a3 (low), a4 (high).
+	// RV32 Linux (newlib passes a single register): the 64-bit offset is in the pair a3 (low), a4 (high).
 	uint64_t off64 = a3;
-	if (sizeof(URV) == 4)
+	if (sizeof(URV) == 4 and linux_)
 	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
 	off_t offset = off_t(off64);
 
@@ -1521,7 +1522,8 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
       }
 #endif
 
-    case 98:  // futex
+    case 98:   // futex
+    case 422:  // futex_time64 (RV32)
       {
         // Single-thread stub: nobody else can wake us or hold a lock, so a wait never
         // blocks (spurious wakeup/EAGAIN, callers re-check) and a wake finds no waiters.
@@ -1551,6 +1553,9 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 
     case 99:   // set_robust_list
       return 0;
+
+    case 258:  // hwprobe: not supported, callers fall back.
+      return SRV(-ENOSYS);
 
     case 293:  // rseq: not supported, glibc copes with ENOSYS.
       return SRV(-ENOSYS);
