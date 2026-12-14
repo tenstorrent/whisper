@@ -3726,6 +3726,8 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       return false;
     // SSTATUS is a restricted view of MSTATUS: a user mask of MSTATUS also applies to it.
     std::string_view tag = poke? "poke_mask" : "mask";
+
+    // NOLINTNEXTLINE(readability-use-anyofallof)
     for (std::string_view name : { "mstatus", "sstatus" })
       {
         if (csrn == CsrNumber::MSTATUS and name == "sstatus")
