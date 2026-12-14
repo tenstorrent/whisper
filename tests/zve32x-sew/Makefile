@@ -11,6 +11,8 @@ CFLAGS   += $(shell $(CC) -Wl,--no-warn-rwx-segments -Wl,--version >/dev/null 2>
 WHISPER  ?= ../../build-$(shell uname -s)/whisper
 
 BASE = rv64imafdv_zicsr
+# No V and no S: mstatus.VS must still be writable for the Zve extensions.
+ZVE  = rv64imafd_zicsr
 
 .PHONY: all check clean
 
@@ -38,6 +40,10 @@ check: test.elf
 	$(call run,$(BASE)_zve32f_zve64f,0000)
 	$(call run,$(BASE)_zve32x_zve64f,0000)
 	$(call run,$(BASE)_zve32x_zve64d,0000)
+	$(call run,$(ZVE)_zve32x,0001)
+	$(call run,$(ZVE)_zve32f,0001)
+	$(call run,$(ZVE)_zve64x,0000)
+	$(call run,$(ZVE)_zve64d,0000)
 
 clean:
 	$(RM) test.elf

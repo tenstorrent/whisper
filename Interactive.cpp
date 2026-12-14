@@ -685,7 +685,7 @@ Interactive<URV>::peekCommand(Hart<URV>& hart, const std::string& line,
 
   if (resource == "v")
     {
-      if (not hart.isRvv())
+      if (not hart.isRvvOrRvzve())
 	{
 	  cerr << "Error: Vector extension is no enabled\n";
 	  return false;

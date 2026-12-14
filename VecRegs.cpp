@@ -196,7 +196,7 @@ VecRegs::config(unsigned bytesPerReg, unsigned minBytesPerElem,
 	      groupFlags.at(size_t(group)) = false;
 	  }
 
-      // Allow user to set a smaller maximu sew for an LMUL setting tan maxBytesPerElem
+      // Allow user to set a smaller maximum sew for an LMUL setting than maxBytesPerElem
       if (maxSewPerLmul)
 	for (auto const& [group, max] : *maxSewPerLmul)
 	  {

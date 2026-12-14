@@ -401,8 +401,11 @@ Hart<URV>::checkFpSewLmulVstart(const DecodedInst* di, bool wide,
 				 bool (Hart::*fp16LegalFn)() const)
 {
   // Vector extension must be enabled, MSTATUS.VS must not be off, sew/lmul must
-  // be legal, vtype.vill must not be set.
-  if (not preVecExec() or not vecRegs_.legalConfig())
+  // be legal, vtype.vill must not be set. All vector floating point instructions
+  // depend on the F extension being implemented and enabled and on the vector
+  // engine implementing 32-bit FP.
+  if (not preVecExec() or not vecRegs_.legalConfig() or not isFpLegal() or
+      not vecRegs_.hasFp32())
     {
       postVecFail(di);
       return false;
@@ -469,9 +472,15 @@ Hart<URV>::checkFpSewLmulVstart(const DecodedInst* di, bool wide,
       else
         ok = (this->*fp16LegalFn)();
       break;
-    case EW::Word:   ok = isFpLegal();            break;
-    case EW::Word2:  ok = isDpLegal();            break;
-    default:         ok = false;                  break;
+    case EW::Word:
+      ok = isFpLegal();
+      break;
+    case EW::Word2:
+      ok = isDpLegal() and vecRegs_.hasFp64();
+      break;
+    default:
+      ok = false;
+      break;
     }
 
   if (ok and wide)
@@ -479,9 +488,15 @@ Hart<URV>::checkFpSewLmulVstart(const DecodedInst* di, bool wide,
       switch (sew)
 	{
 	case EW::Byte:
-	case EW::Half:   ok = isFpLegal(); break;
-	case EW::Word:   ok = isDpLegal();  break;
-	default:         ok = false;        break;
+	case EW::Half:
+          ok = isFpLegal() and vecRegs_.hasFp32();
+          break;
+	case EW::Word:
+          ok = isDpLegal() and vecRegs_.hasFp64();
+          break;
+	default:
+          ok = false;
+          break;
 	}
     }
 

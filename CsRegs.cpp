@@ -9985,7 +9985,11 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
       roz.bits_.MPRV = 1;
     if (not super and not user)
       roz.bits_.TW = 1;
-    if (not super and not isa.isEnabled(RVE::V))
+    // VS exists if V or any of its Zve sub-extensions is present.
+    bool vec = false;
+    for (auto ext : { RVE::V, RVE::Zve32x, RVE::Zve32f, RVE::Zve64x, RVE::Zve64f, RVE::Zve64d })
+      vec = vec or isa.isEnabled(ext);
+    if (not super and not vec)
       roz.bits_.VS = 3;
     auto& mstatus = regs_.at(size_t(CN::MSTATUS));
     mstatus.setWriteMask(mstatus.getWriteMask() & ~roz.value_);

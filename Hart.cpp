@@ -670,16 +670,8 @@ Hart<URV>::processExtensions(bool verbose)
         std::cerr << "Warning: Multiply extension (M) is not in the ISA string yet MISA.M is being set.\n";
     }
 
-  flag = value & (URV(1) << ('v' - 'a'));  // User-mode option.
-  if (flag and not (extensionIsEnabled(RvExtension::F) and extensionIsEnabled(RvExtension::D)))
-    {
-      flag = false;
-      if (verbose and hartIx_ == 0)
-	std::cerr << "Warning: Bit 21 (v) is set in the MISA register but the d/f "
-		  << "extensions are not enabled -- ignored\n";
-    }
-  flag = flag and isa_.isEnabled(RvExtension::V);
-  enableVectorExtension(flag);
+  // Enable/disable V or enable one or more of its sub-extensions.
+  processVectorExtensions(verbose);
 
   if (verbose and hartIx_ == 0)
     for (auto ec : { 'j', 'k', 'l', 'n', 'o', 'p',
@@ -1178,26 +1170,56 @@ void
 Hart<URV>::resetVector()
 {
   using std::cerr;
+  using enum RvExtension;
+
+  bool configured = vecRegs_.registerCount() > 0;
+  uint32_t isaBytesPerReg = isaVecBytesPerReg();  // Vec size defined by ISA string.
+  if (not configured and isaBytesPerReg == 0)
+    isaBytesPerReg = std::is_same<URV, uint32_t>::value ? 32 : 64;
+
+  uint32_t minBytesPerElem = 1;
+  std::unordered_map<GroupMultiplier, unsigned>* minSewPerLmul = nullptr;
+  std::unordered_map<GroupMultiplier, unsigned>* maxSewPerLmul = nullptr;
 
   if (isRvv())
     {
-      bool configured = vecRegs_.registerCount() > 0;
-      uint32_t isaBytesPerReg = isaVecBytesPerReg();  // Vec size defined by ISA string.
       if (not configured)
         {
-          if (isaBytesPerReg == 0)
-            isaBytesPerReg = std::is_same<URV, uint32_t>::value ? 32 : 64;
-
           constexpr uint32_t maxBytesPerElem = std::is_same<URV, uint32_t>::value ? 4 : 8;
-          vecRegs_.config(
-                          isaBytesPerReg,
-                          1 /*minBytesPerElem*/,
-                          maxBytesPerElem,
-                          nullptr /*minSewPerLmul*/,
-                          nullptr /*maxSewPerLmul*/
-                          );
+          vecRegs_.config(isaBytesPerReg, minBytesPerElem, maxBytesPerElem,
+                          minSewPerLmul, maxSewPerLmul);
         }
 
+      // Zve32x/Zve32f in the ISA string (without a wider Zve extension) restricts the
+      // element width to ELEN=32 even when V is also present.
+      if (isa_.isEnabled(Zve32x) and
+          not (isa_.isEnabled(Zve64x) or isa_.isEnabled(Zve64f) or isa_.isEnabled(Zve64d)))
+        vecRegs_.limitLegalMaxElemBytes(4);
+      vecRegs_.configFp32(true);
+      vecRegs_.configFp64(true);
+    }
+  else if (isRvzve())
+    {
+      uint32_t maxBytesPerElem = 4;
+      if (isa_.isEnabled(Zve64x) or isa_.isEnabled(Zve64f) or isa_.isEnabled(Zve64d))
+        maxBytesPerElem = 8;
+
+      if (not configured)
+        vecRegs_.config(isaBytesPerReg, minBytesPerElem, maxBytesPerElem,
+                        minSewPerLmul, maxSewPerLmul);
+      else
+        // Keep the configured register size but never allow an element wider than ELEN.
+        vecRegs_.limitLegalMaxElemBytes(maxBytesPerElem);
+
+      if (isa_.isEnabled(Zve32f) or isa_.isEnabled(Zve64f))
+        vecRegs_.configFp32(true);
+
+      if (isa_.isEnabled(Zve64d))
+        vecRegs_.configFp64(true);
+    }
+
+  if (isRvvOrRvzve())
+    {
       // Zve32x has ELEN=32: SEW greater than 32 is illegal unless a wider Zve extension
       // (Zve64x, Zve64f, or Zve64d) is also enabled.
       if (isa_.isEnabled(RvExtension::Zve32x) and
@@ -1243,9 +1265,9 @@ Hart<URV>::resetVector()
       zvtState_.config(std::max(vlen / 4, 4u));
     }
 
-  // Set VS to initial in MSTATUS if linux/newlib emulation. This
+  // If vector present, set VS to initial in MSTATUS if linux/newlib emulation. This
   // allows linux/newlib program to run without startup code.
-  if (isRvv() and (newlib_ or linux_))
+  if (isRvvOrRvzve() and (newlib_ or linux_))
     {
       URV val = csRegs_.peekMstatus();
       MstatusFields<URV> fields(val);
@@ -5460,7 +5482,7 @@ template <typename URV>
 bool
 Hart<URV>::peekVecReg(unsigned ix, std::vector<uint8_t>& value) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())   // If not vector present
     return false;
 
   if (ix >= vecRegs_.size())
@@ -5481,7 +5503,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecReg(unsigned ix, const std::vector<uint8_t>& val)
 {
-  if (not isRvv() or ix >= vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix >= vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5507,7 +5529,7 @@ template <typename URV>
 bool
 Hart<URV>::peekVecRegLsb(unsigned ix, std::vector<uint8_t>& value) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())
     return false;
 
   if (ix >= vecRegs_.size())
@@ -5528,7 +5550,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecRegLsb(unsigned ix, const std::vector<uint8_t>& val)
 {
-  if (not isRvv() or ix >= vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix >= vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5550,7 +5572,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecRegLsb(unsigned ix, const std::span<const uint8_t>& val)
 {
-  if (not isRvv() or ix > vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix > vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5640,7 +5662,7 @@ template <typename URV>
 bool
 Hart<URV>::findVecReg(std::string_view name, unsigned& num) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())
     return false;
 
   return VecRegs::findReg(name, num);
@@ -6950,7 +6972,7 @@ Hart<URV>::simpleRun()
       while (true)
         {
           bool hasLim = (instCountLim_ < ~uint64_t(0)) or bbFile_ or instrLineTrace_;
-          hasLim = hasLim or isRvs() or isRvu() or isRvv() or hasAclint() or imsic_ or aplic_;
+          hasLim = hasLim or isRvs() or isRvu() or isRvvOrRvzve() or hasAclint() or imsic_ or aplic_;
           hasLim = hasLim or traceCacheOn_;
           hasLim = hasLim or canReceiveInterrupts() or hintOps_;
           hasLim = hasLim or isRvsmdbltrp();  // Only the loop with a limit checks the critical-error state.
