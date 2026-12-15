@@ -3567,8 +3567,15 @@ namespace WdRiscv
         {
           if (not pmaManager().amoInNc())
             pma.disable(Pma::Attrib::Amo);
-          if (bbl_ and not pmaManager().rsrvInNc())
-            pma.disable(Pma::Attrib::Rsrv);
+          else if (bbl_)
+            pma.enable(Pma::Attrib::Amo);
+          if (bbl_)
+            {
+              if (pmaManager().rsrvInNc())
+                pma.enable(Pma::Attrib::Rsrv);
+              else
+                pma.disable(Pma::Attrib::Rsrv);
+            }
           pma.enable(Pma::Attrib::Idempotent);
           pma.disable(Pma::Attrib::Io);
           pma.enable(Pma::Attrib::MisalOk);
@@ -3577,8 +3584,15 @@ namespace WdRiscv
         {
           if (not pmaManager().amoInIo())
             pma.disable(Pma::Attrib::Amo);
-          if (bbl_ and not pmaManager().rsrvInIo())
-            pma.disable(Pma::Attrib::Rsrv);
+          else if (bbl_)
+            pma.enable(Pma::Attrib::Amo);
+          if (bbl_)
+            {
+              if (pmaManager().rsrvInIo())
+                pma.enable(Pma::Attrib::Rsrv);
+              else
+                pma.disable(Pma::Attrib::Rsrv);
+            }
           pma.disable(Pma::Attrib::Idempotent);
           pma.enable(Pma::Attrib::Io);
           pma.disable(Pma::Attrib::MisalOk);
