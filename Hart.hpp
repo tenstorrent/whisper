@@ -405,6 +405,12 @@ namespace WdRiscv
     /// for linux/newlib emulation).
     bool configIsa(std::string_view string, bool updateMisa);
 
+    /// Check the ISA string against the config file: Za64rs requires a reservation size of
+    /// at most 64 bytes and H requires Sv39 (RV64) or Sv32 (RV32). Return true if the checks
+    /// pass. Called by configIsa, or, if the config masks override the default masks, by
+    /// HartConfig::configHarts after the config file is applied.
+    bool checkIsaConfig();
+
     /// If flag is true, the CSR masks of the configuration file override the default masks
     /// (configIsa is then called before the CSR configuration is applied and the Bare-only
     /// MSTATUS clearing is done by clearBareOnlyMstatusBits). Default is false.
