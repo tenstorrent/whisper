@@ -202,13 +202,15 @@ namespace WdRiscv
     unsigned fpRegCount() const
     { return isRvf()? fpRegs_.size() : 0; }
 
-    /// Return count of vector registers. Return zero if extension v
-    /// is not enabled.
+    /// Return count of vector registers. Return zero if extension V or any of its
+    /// Zve sub-extensions is not enabled.
     unsigned vecRegCount() const
-    { return isRvv()? vecRegs_.size() : 0; }
+    { return isRvvOrRvzve()? vecRegs_.size() : 0; }
 
+    /// Return the vector register size. Return zero if V or any of its Zve
+    /// sub-extensions is not enabled.
     unsigned vecRegSize() const
-    { return isRvv()? vecRegs_.bytesPerRegister() : 0; }
+    { return isRvvOrRvzve()? vecRegs_.bytesPerRegister() : 0; }
 
     /// Return size of memory in bytes.
     uint64_t memorySize() const
@@ -852,6 +854,12 @@ namespace WdRiscv
     /// IO region faults. Otherwise PTEs in IO regions are accessed normally.
     void configNoPtesInIo(bool flag)
     { noPtesInIo_ = flag; }
+
+    /// If flag is true, a page table walk (implicit access to a PTE) that targets a
+    /// non-cacheable (NC) region faults.  Otherwise PTEs in NC regions are accessed
+    /// normally.
+    void configNoPtesInNc(bool flag)
+    { noPtesInNc_ = flag; }
 
     /// Get the values of the three components of the given debug
     /// trigger. Return true on success and false if trigger is out of
@@ -2007,9 +2015,22 @@ namespace WdRiscv
     bool isRvu() const
     { return extensionIsEnabled(RvExtension::U); }
 
-    /// Return true if the V (vector) extension is enabled in this hart.
+    /// Return true if the V (vector) extension is present in this hart. The
+    /// extension may be currently disabled based on MSTATUS.VS, this has no
+    /// impact on the returned value.
     bool isRvv() const
     { return extensionIsEnabled(RvExtension::V); }
+
+    /// Return true if any of the Zve subsets of V (vector) extension is present in this
+    /// hart. This include: Zve32x, Zve32f, Zve64x, Zve64f, and Zve64d.
+    bool isRvzve() const
+    { return isZve_; }
+
+    /// Return true if V or any of its Zve subextensions are present in this hart.  The
+    /// V/Zve extensions may be currently disabled based on MSTATUS.VS, this has no impact
+    /// on the returned value.
+    bool isRvvOrRvzve() const
+    { return isRvv() or isRvzve(); }
 
     /// Return true if zba extension (addrss generation subset of B) is enabled in this
     /// hart.
@@ -2446,8 +2467,9 @@ namespace WdRiscv
     void enableHypervisorMode(bool flag)
     { enableExtension(RvExtension::H, flag); csRegs_.enableHypervisorMode(flag); }
 
-    /// Enable vector extension.
-    void enableVectorExtension(bool flag);
+    /// Enable/disable the vector extension or its sub-extensions according to
+    /// the ISA string and the MISA.V bit.
+    void processVectorExtensions(bool verbose = false);
 
     /// Enable Advance Interrupt Architecture (AIA) extension.
     void enableAiaExtension(bool flag)
@@ -2783,6 +2805,12 @@ namespace WdRiscv
       pmaMgr_.setAmoInNc(flag);
       syncPmamgrToPmacfg();
     }
+
+    /// If flag is true, an instruction fetch from a page whose PBMT is IO takes an
+    /// instruction access fault (an implementation may override additional PMAs of a page
+    /// with PBMT=IO, Svpbmt). If false (the default), such a fetch is performed.
+    void enableFetchFromIoPbmtAccessFault(bool flag)
+    { fetchFromIoPbmtAccessFault_ = flag; }
 
     /// Allow/disallow IO regions to have AMO.
     void allowAmoInIo(bool flag)
@@ -3582,7 +3610,7 @@ namespace WdRiscv
     /// Return true if it is legal to execute a vector instruction: V extension is enabled
     /// and MSTATUS.VS is not OFF.
     bool isVecLegal() const
-    { return isRvv() and isVecEnabled(); }
+    { return isRvvOrRvzve() and isVecEnabled(); }
 
     /// Write the collected basic blocks if feature is configured.
     void dumpBasicBlocks();
@@ -4097,7 +4125,7 @@ namespace WdRiscv
     // extensions must be enabled and FS field of MSTATUS must not be OFF.
     bool isZvfhLegal() const
     {
-      return ( isRvf() and isRvv() and isRvzvfh() and isFpEnabled()
+      return ( isRvf() and isRvvOrRvzve() and isRvzvfh() and isFpEnabled()
                and not vecRegs_.altfmt() );
     }
 
@@ -4106,14 +4134,14 @@ namespace WdRiscv
     bool isHalfFpLegal() const
     {
       bool extEnabled = vecRegs_.altfmt() ? isRvzvfbfa() : isRvzvfh();
-      return isRvf() and isRvv() and isFpEnabled() and extEnabled;
+      return isRvf() and isRvvOrRvzve() and isFpEnabled() and extEnabled;
     }
 
     // Return true if it is legal to execute a zfhmin instruction: f,
     // v, and zvfhmin extensions must be enabled and FS field of
     // MSTATUS must not be OFF.
     bool isZvfhminLegal() const
-    { return isRvf() and isRvv() and (isRvzvfhmin() or isRvzvfh()) and isFpEnabled(); }
+    { return isRvf() and isRvvOrRvzve() and (isRvzvfhmin() or isRvzvfh()) and isFpEnabled(); }
 
     // Return true if it is legal to execute a zfhmin instruction: f and zfhmin
     // extensions must be enabled and FS field of MSTATUS must not be
@@ -4125,13 +4153,13 @@ namespace WdRiscv
     // v, and zvfbfmin extensions must be enabled and FS field of
     // MSTATUS must not be OFF.
     bool isZvfbfminLegal() const
-    { return isRvf() and isRvv() and isRvzvfbfmin() and isFpEnabled(); }
+    { return isRvf() and isRvvOrRvzve() and isRvzvfbfmin() and isFpEnabled(); }
 
     // Return true if it is legal to execute a zvfbfwma instruction: f,
     // v, and zvfbfwma extensions must be enabled and FS field of
     // MSTATUS must not be OFF.
     bool isZvfbfwmaLegal() const
-    { return isRvf() and isRvv() and isRvzvfbfwma() and isFpEnabled(); }
+    { return isRvf() and isRvvOrRvzve() and isRvzvfbfwma() and isFpEnabled(); }
 
     // Return true if it is legal to execute an FP instruction: F extension must
     // be enabled and FS field of MSTATUS must not be OFF.
@@ -4386,7 +4414,7 @@ namespace WdRiscv
     /// debug mode or both. Return true if we enter debug mode (with or without
     /// exception). If we take an exception epc goes into the MEPC/SEPC/... CSR and info
     /// goes into the MTVAL/STVAL/... CSR. The instrTag parameter is used to annotate the
-    /// instruction rectord in the log file (if logging is enabeld).
+    /// instruction recorded in the log file (if logging is enabled).
     bool takeTriggerAction(FILE* traceFile, URV epc, URV info,
 			   uint64_t instrTag, const DecodedInst* di);
 
@@ -4536,7 +4564,7 @@ namespace WdRiscv
     /// Return true if csr is an sireg* accessed from VS-mode (really a vsireg*) while
     /// vsiselect designates a register that is inaccessible at VS level: a failed access
     /// then raises a virtual-instruction exception whatever the HS-level siselect holds
-    /// (AIA CSRs.adoc, vsireg2-6 with vsiselect 0x30-0x3F, and 0x70-0xFF).
+    /// (AIA CSRs.adoc, vsireg-vsireg6 with vsiselect 0x30-0x3F and 0x70-0xFF).
     bool vsSiregInaccessible(CsrNumber csr) const;
 
     /// If csr is *topei or *ireg and this hart has an IMSIC, return a lock held on the
@@ -7604,6 +7632,7 @@ namespace WdRiscv
     bool misalignedLdSt_ = false;  // Useful for performance counters
 
     bool misalAtomicCauseAccessFault_ = true;
+    bool fetchFromIoPbmtAccessFault_ = false;  // Fetch from PBMT=IO page takes access fault.
 
     bool csvTrace_ = false;         // Print trace in CSV format.
 
@@ -7613,6 +7642,7 @@ namespace WdRiscv
 
     bool fpLdStCountAsFp_ = false;   // Treat fld/fsd/... as FP instrs in perf counters.
     bool vecLdStCountAsVec_ = false; // Treat vl/vs/... as vector instrs in perf counters.
+    bool isZve_ = false;             // True if ISA string includes a Zve* extension.
 
     unsigned cacheLineSize_ = 64;
     unsigned cacheLineShift_ = 6;
@@ -7967,7 +7997,7 @@ namespace WdRiscv
     bool traceHeaderPrinted_ = false;
     bool ownTrace_ = false;
 
-    bool semihostOn_ = false;          // True is semi-hosting enabeld.
+    bool semihostOn_ = false;          // True is semi-hosting enabled.
     // PCs of slli in active semi-hosting sequences (which may be nested if an instruction
     // in one sequence is trapped and the trap handler has its own semi-hosting sequence).
     std::vector<uint64_t> semihostPcs_;
@@ -7983,6 +8013,8 @@ namespace WdRiscv
 
     bool noPtesInIo_ = false;            // If true fault on translation process
                                          // accessing PTEs in IO regions.
+    bool noPtesInNc_ = false;            // If true fault on translation process
+                                         // accessing PTEs in NC regions.
 
     // For lockless handling of MIP. We assume the software won't
     // trigger multiple interrupts while handling. To be cleared when

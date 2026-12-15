@@ -40,7 +40,7 @@ namespace WdRiscv
 
     /// Enable/disable use of abi-names when priting register names.
     /// For example: We print "x2" when abi names are disabled and
-    /// "sp" when they are enabeld.
+    /// "sp" when they are enabled.
     void enableAbiNames(bool flag)
     { abiNames_ = flag; }
 

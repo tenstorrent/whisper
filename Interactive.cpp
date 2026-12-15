@@ -685,7 +685,7 @@ Interactive<URV>::peekCommand(Hart<URV>& hart, const std::string& line,
 
   if (resource == "v")
     {
-      if (not hart.isRvv())
+      if (not hart.isRvvOrRvzve())
 	{
 	  cerr << "Error: Vector extension is no enabled\n";
 	  return false;
@@ -2582,7 +2582,7 @@ bool
 Interactive<URV>::mbbypassCommand(Hart<URV>& hart, const std::string& line,
 				  const std::vector<std::string>& tokens)
 {
-  // Format: mbbypass <instr-tag> <physical-address> <size> <data> [<elem> [<field>]]
+  // Format: mbbypass <instr-tag> <physical-address> <size> <data> [<elem> [<field> [<cache> [<skip-mem>]]]]
   if (tokens.size() < 5)
     {
       cerr << "Error: Invalid mbbypass command. Expecting: mbbypass <tag> <addr> size> <data>\n";
@@ -2616,12 +2616,17 @@ Interactive<URV>::mbbypassCommand(Hart<URV>& hart, const std::string& line,
     if (not parseCmdLineNumber("cache", tokens.at(7), cache))
       return false;
 
+  bool skipMem = false;
+  if (tokens.size() > 8)
+    if (not parseCmdLineNumber("skip-mem", tokens.at(8), skipMem))
+      return false;
+
   if (size <= 8)
     {
       uint64_t data = 0;
       if (not parseCmdLineNumber("data", tokens.at(4), data))
 	return false;
-      return system_.mcmBypass(hart, this->time_, tag, addr, size, data, elem, field, cache);
+      return system_.mcmBypass(hart, this->time_, tag, addr, size, data, elem, field, cache, skipMem);
     }
 
   // mbbypass for a vector load, expected size is less than that of cache line (64).
@@ -2659,18 +2664,18 @@ Interactive<URV>::mbbypassCommand(Hart<URV>& hart, const std::string& line,
     {
       auto vdata = util::view_bytes_as_span_of<uint64_t>(bytes);
       for (unsigned i = 0; i < vdata.size() and ok; ++i, addr += 8)
-	ok = system_.mcmBypass(hart, this->time_, tag, addr, 8, vdata[i], elem, field, cache);
+	ok = system_.mcmBypass(hart, this->time_, tag, addr, 8, vdata[i], elem, field, cache, skipMem);
     }
   else if ((size & 0x3) == 0 and (addr & 0x3) == 0)
     {
       auto vdata = util::view_bytes_as_span_of<uint32_t>(bytes);
       for (unsigned i = 0; i < vdata.size() and ok; ++i, addr += 4)
-	ok = system_.mcmBypass(hart, this->time_, tag, addr, 4, vdata[i], elem, field, cache);
+	ok = system_.mcmBypass(hart, this->time_, tag, addr, 4, vdata[i], elem, field, cache, skipMem);
     }
   else
     {
       for (unsigned i = 0; i < size and ok; ++i, ++addr)
-	ok = system_.mcmBypass(hart, this->time_, tag, addr, 1, bytes.at(i), elem, field, cache);
+	ok = system_.mcmBypass(hart, this->time_, tag, addr, 1, bytes.at(i), elem, field, cache, skipMem);
     }
 
   return ok;

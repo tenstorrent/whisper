@@ -91,12 +91,38 @@ using namespace WdRiscv;
 
 template <typename URV>
 void
-Hart<URV>::enableVectorExtension(bool flag)
+Hart<URV>::processVectorExtensions(bool verbose)
 {
-  enableExtension(RvExtension::V, flag);
-  csRegs_.enableVector(flag);
+  URV misa = 0;
+  if (not peekCsr(CsrNumber::MISA, misa))
+    std::cerr << "Error: CSR MISA is not defined\n";
 
-  if (not flag and not isRvs())
+  using enum RvExtension;
+
+  bool vv = misa & (URV(1) << ('v' - 'a'));
+  if (vv and not (extensionIsEnabled(F) and extensionIsEnabled(D)))
+    {
+      vv = false;
+      if (verbose and hartIx_ == 0)
+	std::cerr << "Warning: Bit 21 (v) is set in the MISA register but the d/f "
+		  << "extensions are not in the ISA string -- ignored\n";
+    }
+
+  vv = vv and isa_.isEnabled(V);
+  enableExtension(RvExtension::V, vv);
+
+  // Turning off V in MISA, does not turn off any of its Zve sub-extensions.
+  bool zve = false;
+  for (auto ext : { Zve32x, Zve32f, Zve64x, Zve64f, Zve64d } )
+    if (isa_.isEnabled(ext))
+      zve = true;
+  isZve_ = zve;
+
+  bool vecOn = vv or zve;
+
+  csRegs_.enableVector(vecOn);
+
+  if (not vecOn and not isRvs())
     setVecStatus(VecStatus::Off);
 }
 

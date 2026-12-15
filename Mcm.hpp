@@ -278,7 +278,8 @@ namespace WdRiscv
     /// This is a write operation bypassing the merge buffer. The cache parameter indicates
     /// whether the write operation should go to cache or memory.
     bool bypassOp(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t pa,
-                  unsigned size, uint64_t rtlData, unsigned elem, unsigned field, bool cache);
+                  unsigned size, uint64_t rtlData, unsigned elem, unsigned field, bool cache,
+                  bool skipMem = false);
 
     /// Initiate a merge buffer write.  All associated store write transactions are marked
     /// completed. Write instructions where all writes are complete are marked
@@ -500,6 +501,10 @@ namespace WdRiscv
     bool checkSfenceWInval(Hart<URV>& hart, const McmInstr& instr) const;
 
     bool checkCmo(Hart<URV>& bart, const McmInstr& instr) const;
+
+    /// Return true if a byte of the given store/AMO instruction in the physical
+    /// address range [low, high) has not been written (drained) yet.
+    bool hasUndrainedBytes(const McmInstr& instr, uint64_t low, uint64_t high) const;
 
     uint64_t latestOpTime(const McmInstr& instr) const
     {

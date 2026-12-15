@@ -703,6 +703,24 @@ Syscall<URV>::emulateSemihost(unsigned hartIx, URV a0, URV a1)
       
 
 
+/// Pid/tid reported to the target: fixed for repeatability.
+static constexpr unsigned fakePid = 1000;
+static constexpr unsigned fakeTid = 1000;
+
+/// Zero size bytes of hart memory at addr. Return false on failure.
+template <typename URV>
+static bool
+zeroHartMemory(Hart<URV>& hart, uint64_t addr, uint64_t size)
+{
+  if (size > 4096)
+    return false;
+  for (uint64_t i = 0; i < size; ++i)
+    if (not hart.pokeMemory(addr + i, uint8_t(0), true))
+      return false;
+  return true;
+}
+
+
 template <typename URV>
 URV
 Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a2, URV a3)
@@ -981,7 +999,10 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
      {285,  "copy_file_range"},
      {286,  "preadv2"},
      {287,  "pwritev2"},
+     {291,  "statx"},
      {293,  "rseq"},
+     {403,  "clock_gettime64"},
+     {422,  "futex_time64"},
      {435,  "clone3"},
      {1024, "open"},
      {1025, "link"},
@@ -1164,8 +1185,12 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 
     case 46:       // ftruncate
       {
+        // RV32 Linux (newlib passes a single register): the 64-bit length is in the pair a1 (low), a2 (high).
+        uint64_t len = a1;
+        if (sizeof(URV) == 4 and linux_)
+          len |= uint64_t(a2) << 32;
         errno = 0;
-        SRV rc =  ftruncate(a0, a1);
+        SRV rc =  ftruncate(effectiveFd(SRV(a0)), off_t(len));
         return rc < 0 ? SRV(-errno) : rc;
       }
 
@@ -1274,6 +1299,21 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
     case 62:       // lseek
       {
 	int fd = effectiveFd(a0);
+
+	if (sizeof(URV) == 4 and linux_)
+	  {
+	    // RV32 Linux _llseek(fd, offset_high, offset_low, loff_t* result, whence): the new
+	    // position is written to *result and 0 is returned.
+	    auto offset = off_t((uint64_t(a1) << 32) | uint64_t(a2));
+	    URV rvResult = a3;
+	    int whence = SRV(hart.peekIntReg(14));
+	    errno = 0;
+	    off_t pos = lseek(fd, offset, whence);
+	    if (pos < 0)
+	      return SRV(-errno);
+	    return hart.pokeMemory(rvResult, uint64_t(pos), true)? 0 : SRV(-EFAULT);
+	  }
+
 	off_t offset = a1;
 	int whence = a2;
 
@@ -1321,7 +1361,11 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	int fd = effectiveFd(SRV(a0));
 	uint64_t buffAddr = a1;
 	size_t count = a2;
-	off_t offset = a3;
+	// RV32 Linux (newlib passes a single register): the 64-bit offset is in the pair a3 (low), a4 (high).
+	uint64_t off64 = a3;
+	if (sizeof(URV) == 4 and linux_)
+	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
+	auto offset = off_t(off64);
 
 	std::vector<uint8_t> temp(count);
 
@@ -1340,7 +1384,11 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 
 	uint64_t buffAddr = a1;
 	size_t count = a2;
-	off_t offset = a3;
+	// RV32 Linux (newlib passes a single register): the 64-bit offset is in the pair a3 (low), a4 (high).
+	uint64_t off64 = a3;
+	if (sizeof(URV) == 4 and linux_)
+	  off64 |= uint64_t(hart.peekIntReg(14)) << 32;
+	auto offset = off_t(off64);
 
         std::vector<uint8_t> temp(count);
         if (readHartMemory(hart, buffAddr, temp, count) != count)
@@ -1474,6 +1522,111 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
       }
 #endif
 
+    case 98:   // futex
+    case 422:  // futex_time64 (RV32)
+      {
+        // Single-thread stub: nobody else can wake us or hold a lock, so a wait never
+        // blocks (spurious wakeup/EAGAIN, callers re-check) and a wake finds no waiters.
+        unsigned op = unsigned(a1) & 0x7f;  // Strip FUTEX_PRIVATE_FLAG, FUTEX_CLOCK_REALTIME.
+        switch (op)
+          {
+          case 0:   // FUTEX_WAIT
+          case 9:   // FUTEX_WAIT_BITSET
+            return SRV(-EAGAIN);
+          case 1:   // FUTEX_WAKE
+          case 3:   // FUTEX_REQUEUE
+          case 4:   // FUTEX_CMP_REQUEUE
+          case 5:   // FUTEX_WAKE_OP
+          case 10:  // FUTEX_WAKE_BITSET
+            return 0;
+          default:
+            return SRV(-ENOSYS);
+          }
+      }
+
+    case 96:   // set_tid_address
+    case 178:  // gettid
+      return fakeTid;
+
+    case 172:  // getpid
+      return fakePid;
+
+    case 99:   // set_robust_list
+      return 0;
+
+    case 258:  // hwprobe: not supported, callers fall back.
+    case 293:  // rseq: not supported, glibc copes with ENOSYS.
+      return SRV(-ENOSYS);
+
+    case 134:  // rt_sigaction (no signal delivery): report no previous action.
+      {
+        URV oldAct = a2;
+        URV size = 2*sizeof(URV) + a3;  // handler, flags, mask.
+        if (oldAct != 0 and not zeroHartMemory(hart, oldAct, size))
+          return SRV(-EFAULT);
+        return 0;
+      }
+
+    case 135:  // rt_sigprocmask (no signal delivery): report an empty previous mask.
+      {
+        URV oldSet = a2;
+        if (oldSet != 0 and not zeroHartMemory(hart, oldSet, a3))
+          return SRV(-EFAULT);
+        return 0;
+      }
+
+    case 131:  // tgkill
+      {
+        // No signal delivery: a signal that would kill the process (abort, raise) ends the run.
+        // Signal 0 only checks the target. SIGCHLD, SIGCONT, SIGURG, SIGWINCH are ignored.
+        int sig = SRV(a2);
+        if (sig < 0 or sig > 64)
+          return SRV(-EINVAL);
+        if (sig == 0 or sig == 17 or sig == 18 or sig == 23 or sig == 28)
+          return 0;
+        throw CoreException(CoreException::Exit, "", 128 + sig);
+      }
+
+    case 261:  // prlimit64
+      {
+        // No limits are enforced: report RLIM_INFINITY, and an 8 MiB stack.
+        URV resource = a1, oldLim = a3;
+        if (oldLim != 0)
+          {
+            uint64_t cur = ~uint64_t(0), max = ~uint64_t(0);
+            if (resource == 3)  // RLIMIT_STACK
+              cur = uint64_t(8)*uint64_t(1024)*uint64_t(1024);
+            if (not hart.pokeMemory(oldLim, cur, true) or
+                not hart.pokeMemory(oldLim + 8, max, true))
+              return SRV(-EFAULT);
+          }
+        return 0;
+      }
+
+#ifdef __linux__
+    case 291:  // statx
+      {
+        int dirFd = effectiveFd(SRV(a0));
+        std::array<char, 1024> path{};
+        if (not copyRvString(hart, a1, path))
+          return SRV(-EINVAL);
+        int flags = SRV(a2);
+        auto mask = unsigned(a3);
+        URV rvBuff = hart.peekIntReg(14);  // Fifth argument (a4).
+
+        // The host kernel statx layout is the same as the RISCV one.
+        std::array<char, 256> buff{};
+        errno = 0;
+        long rc = syscall(SYS_statx, dirFd, path.data(), flags, mask, buff.data());
+        if (rc < 0)
+          return SRV(-errno);
+        for (size_t i = 0; i < buff.size(); ++i)
+          if (not hart.pokeMemory(rvBuff + i, uint8_t(buff.at(i)), true))
+            return SRV(-EFAULT);
+        return 0;
+      }
+#endif
+
     case 214: // brk
        {
      	  URV newBrk = a0;
@@ -1569,6 +1722,7 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
       }
 
     case 113:  // clock_gettime
+    case 403:  // clock_gettime64: 64-bit timespec on RV32 (same as clock_gettime on RV64).
       {
 	auto clk_id = static_cast<clockid_t>(a0);
 	uint64_t rvBuff = a1;
@@ -1583,11 +1737,15 @@ Syscall<URV>::emulate(unsigned hartIx, unsigned syscallIx, URV a0, URV a1, URV a
 	  }
 	else if (clock_gettime(clk_id, &tp) != 0)
 	  return SRV(-errno);
-	if (not hart.pokeMemory(rvBuff, uint64_t(tp.tv_sec), true))
-	  return SRV(-1);
-	if (not hart.pokeMemory(rvBuff + 8, uint64_t(tp.tv_nsec), true))
-	  return SRV(-1);
-	return 0;
+
+	// The old RV32 call has 32-bit fields.
+	bool narrow = sizeof(URV) == 4 and syscallIx == 113;
+	size_t step = narrow? 4 : 8;
+	bool ok = narrow? (hart.pokeMemory(rvBuff, uint32_t(tp.tv_sec), true) and
+			   hart.pokeMemory(rvBuff + step, uint32_t(tp.tv_nsec), true))
+	                : (hart.pokeMemory(rvBuff, uint64_t(tp.tv_sec), true) and
+			   hart.pokeMemory(rvBuff + step, uint64_t(tp.tv_nsec), true));
+	return ok? 0 : SRV(-1);
       }
 
     case 153: // times

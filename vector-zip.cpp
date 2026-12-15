@@ -35,49 +35,31 @@ Hart<URV>::vzip_vv(unsigned vd, unsigned vs1, unsigned vs2, unsigned groupx8,
 {
   ELEM_TYPE dest{};
 
-  unsigned destGroupx8 = std::max(VecRegs::groupMultiplierX8(GroupMultiplier::One), groupx8*2);
-  GroupMultiplier emul = GroupMultiplier::One;
-  bool badConfig = not VecRegs::groupNumberX8ToSymbol(destGroupx8, emul);
-  if (badConfig)
+  // Zvzip v0.3: vzip.vv writes VL elements into a destination group with EMUL=LMUL from
+  // two source groups with EMUL=LMUL/2 (like an extending instruction such as vzext.vf2).
+  // Masking, prestart, body, and tail handling are the base ones applied to destination
+  // element indices. The caller guarantees that groupx8/2 is a valid (non-zero) EMUL.
+  // As in vunzip_v, groups are clamped to one register so that tail elements of a
+  // fractional LMUL (up to VLEN/SEW) can be accessed.
+  unsigned one = VecRegs::groupMultiplierX8(GroupMultiplier::One);
+  unsigned srcGroupx8 = std::max(one, groupx8 / 2);
+  unsigned destGroupx8 = std::max(one, groupx8);
+  unsigned elems = vecRegs_.elemMax();
+
+  if (start >= vecRegs_.elemCount())
     return;
-  unsigned elemMax = vecRegs_.vlmax(vecRegs_.elemWidth(), emul);
 
-  if (start >= vecRegs_.elemCount()*2)
-    return;
-
-  // Zvzip vzip has an *effective* vector length of 2*VL. The standard vector
-  // tail/mask machinery in VecRegs::isDestActive uses elemCount() (VL) to
-  // classify tail elements. That would incorrectly treat indices [VL..2*VL)
-  // as tail and (under TU/TA) preserve/fill rather than compute results.
-  const unsigned effElems = vecRegs_.elemCount() * 2;
-
-  for (unsigned ix = start; ix < elemMax; ++ix)
+  for (unsigned ix = start; ix < elems; ++ix)
     {
-      // Activity check with effective length (2*VL).
-      bool active = true;
-      vecRegs_.read(vd, ix, destGroupx8, dest);  // Preserve current value by default.
-
-      if (ix >= effElems)
+      if (vecRegs_.isDestActive(vd, ix, destGroupx8, masked, dest))
         {
-          if (vecRegs_.isTailAgnostic() and vecRegs_.isTailAgnosticOnes())
-            dest = ELEM_TYPE(-1);
-          active = false;
-        }
-      else if (masked and not vecRegs_.isActive(0, ix))
-        {
-          if (vecRegs_.isMaskAgnostic() and vecRegs_.isMaskAgnosticOnes())
-            dest = ELEM_TYPE(-1);
-          active = false;
-        }
-
-      if (active)
-        {
+          // Even destination elements come from the first source, odd ones from the
+          // second. With odd VL the first source supplies one more element.
           if ((ix % 2) == 0)
-            vecRegs_.read(vs1, ix/2, groupx8, dest);
+            vecRegs_.read(vs1, ix/2, srcGroupx8, dest);
           else
-            vecRegs_.read(vs2, ix/2, groupx8, dest);
+            vecRegs_.read(vs2, ix/2, srcGroupx8, dest);
         }
-
       vecRegs_.write(vd, ix, destGroupx8, dest);
     }
 }
@@ -91,8 +73,12 @@ Hart<URV>::execVzip_vv(const DecodedInst* di)
     return;
 
   unsigned groupx8 = vecRegs_.groupMultiplierX8();
+  unsigned sewBits = vecRegs_.elemWidthInBits();
   bool valid = isRvzvzip();
-  valid = valid and groupx8 < 64;   // Reserved when LMUL is 8.
+
+  // Sources have EMUL=LMUL/2 and EEW=SEW: reserved if SEW is too large for that, that is,
+  // if 2*SEW > LMUL*ELEN (this also excludes LMUL=1/8). LMUL=8 is legal (sources use 4).
+  valid = valid and 2*sewBits*8 <= groupx8*vecRegs_.elen();
   if (not valid)
     {
       postVecFail(di);
@@ -103,22 +89,26 @@ Hart<URV>::execVzip_vv(const DecodedInst* di)
   unsigned vd = di->op0(),  vs1 = di->op1(),  vs2 = di->op2();
   unsigned start = csRegs_.peekVstart();
   ElementWidth sew = vecRegs_.elemWidth();
-  
-  if (not checkVecOpsVsEmul(di, groupx8, {vd, vs1, vs2}))
-    return;
 
-  unsigned destGroupx8 = 2*groupx8;
-  unsigned destGroup = destGroupx8 <= 8 ? 1 : destGroupx8 / 8;
-  valid = (vd % destGroup) == 0;
+  unsigned srcGroupx8 = groupx8 / 2;
+  unsigned destGroup = groupx8 <= 8 ? 1 : groupx8 / 8;
+  unsigned srcGroup = srcGroupx8 <= 8 ? 1 : srcGroupx8 / 8;
 
-  // The destination vector register group may overlap the source vector register group if
+  // For reporting: record the group of each operand.
+  vecRegs_.setIthOpEmul(0, destGroup);
+  vecRegs_.setIthOpEmul(1, srcGroup);
+  vecRegs_.setIthOpEmul(2, srcGroup);
+
+  // Register numbers must be multiples of their group size.
+  valid = (vd % destGroup) == 0 and (vs1 % srcGroup) == 0 and (vs2 % srcGroup) == 0;
+
+  // The destination vector register group may overlap a source vector register group if
   // the overlap is in the highest-numbered part of the destination register group and the
-  // source EMUL is at least 1. If the overlap violates these constraints, the instruction
-  // encoding is reserved.
+  // source EMUL is at least 1, as for widening instructions. If the overlap violates these
+  // constraints, the instruction encoding is reserved.
   if (valid)
     {
-      unsigned srcGroup = groupx8 <= 8 ? 1 : groupx8 / 8;
-      bool srcEmulAtLeastOne = groupx8 >= 8;
+      bool srcEmulAtLeastOne = srcGroupx8 >= 8;
 
       auto overlapOk = [vd, destGroup, srcGroup, srcEmulAtLeastOne](unsigned vs)
       {
@@ -134,8 +124,7 @@ Hart<URV>::execVzip_vv(const DecodedInst* di)
         return overlapAtHighestDestPart and srcEmulAtLeastOne;
       };
 
-      bool ok = overlapOk(vs1) and overlapOk(vs2);
-      valid = ok;
+      valid = overlapOk(vs1) and overlapOk(vs2);
     }
   if (not valid)
     {

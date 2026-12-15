@@ -106,7 +106,7 @@ Hart<URV>::saveSnapshotRegs(const std::string & filename)
   ofs << std::dec;
 
   // write vector registers.
-  if (isRvv())
+  if (isRvvOrRvzve())
     {
       std::vector<uint8_t> vecBytes;
       for (unsigned i = 0; i < vecRegCount(); ++i)
@@ -406,7 +406,7 @@ Hart<URV>::loadSnapshotRegs(const std::string & filename)
 	}
       else if (type == "v") // Vector registers
 	{
-	  if (isRvv())
+	  if (isRvvOrRvzve())
 	    {
 	      std::vector<uint8_t> vecBytes;
 	      if (not loadVecRegNumAndValue(iss, num, vecBytes))

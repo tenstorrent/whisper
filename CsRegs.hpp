@@ -1227,7 +1227,8 @@ namespace WdRiscv
     /// SISELECT/VSISELECT also CTR (see isCtrSelect) and Smcdeleg.
     bool isImsicSelectStrict(CsrNumber iselect, URV sel) const;
 
-    /// Return true if sel is in the range 0x30-0x3F of the machine-level iprio array.
+    /// Return true if sel is in the range 0x30-0x3F of the machine- and supervisor-level
+    /// iprio arrays.
     static bool isIprioArraySelect(URV sel)
     { return sel >= 0x30 and sel <= 0x3f; }
 
@@ -1416,7 +1417,13 @@ namespace WdRiscv
     {
       triggers_.enableTcontrol(flag);
       updateMedelegBreakpoint();
+      updateTcontrolFields();
     }
+
+    /// Without TCONTROL (Sdtrig reentrancy option 1, trigger_use_tcontrol false), the
+    /// MTE and MPTE fields of the TCONTROL CSR are not implemented: they read zero and are
+    /// not updated by traps and mret.
+    void updateTcontrolFields();
 
     /// With TCONTROL (Sdtrig reentrancy option 2), bit 3 (breakpoint) of MEDELEG is
     /// read-only zero.
@@ -2846,6 +2853,8 @@ namespace WdRiscv
     /// Save TCONTROL.MTE into TCONTROL.MPTE. This is called on traps to machine mode.
     void saveTcontrolMte()
     {
+      if (not triggers_.isTcontrolEnabled())
+        return;
       auto csr = getImplementedCsr(CsrNumber::TCONTROL);
       if (not csr)
 	return;
@@ -2860,6 +2869,8 @@ namespace WdRiscv
     /// Restore TCONTROL.MTE from TCONTROL.MPTE. This is called by mret.
     void restoreTcontrolMte()
     {
+      if (not triggers_.isTcontrolEnabled())
+        return;
       auto csr = getImplementedCsr(CsrNumber::TCONTROL);
       if (not csr)
 	return;
