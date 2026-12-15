@@ -2,7 +2,6 @@
 #include <cassert>
 #include <charconv>
 #include <iostream>
-#include <boost/algorithm/string.hpp>
 #include "Isa.hpp"
 
 
@@ -637,8 +636,17 @@ Isa::applyIsaString(std::string_view isaStr)
 
   // Split string around '_'.
   std::vector<std::string> tokens;
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  boost::split(tokens, isa, boost::is_any_of("_"));
+  for (size_t pos = 0; ; )
+    {
+      size_t end = isa.find('_', pos);
+      if (end == std::string_view::npos)
+        {
+          tokens.emplace_back(isa.substr(pos));
+          break;
+        }
+      tokens.emplace_back(isa.substr(pos, end - pos));
+      pos = end + 1;
+    }
   if (tokens.empty() or (tokens.size() == 1 and tokens[0].empty()))
     {
       std::cerr << "Error: Invalid ISA string: " << isaStr << '\n';
