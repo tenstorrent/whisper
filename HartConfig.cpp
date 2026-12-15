@@ -4118,6 +4118,10 @@ HartConfig::configHarts(System<URV>& system, bool userMode, bool verbose,
       if (not applyConfig(hart, userMode, verbose, isa))
 	return false;
 
+      // The ISA checks that depend on the config file were skipped by configIsa.
+      if (masksOverride and not isa.empty() and not hart.checkIsaConfig())
+	return false;
+
       if (not applyClintConfig(system, hart))
         return false;
 
