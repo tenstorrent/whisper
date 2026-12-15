@@ -1417,7 +1417,13 @@ namespace WdRiscv
     {
       triggers_.enableTcontrol(flag);
       updateMedelegBreakpoint();
+      updateTcontrolFields();
     }
+
+    /// Without TCONTROL (Sdtrig reentrancy option 1, trigger_use_tcontrol false), the
+    /// MTE and MPTE fields of the TCONTROL CSR are not implemented: they read zero and are
+    /// not updated by traps and mret.
+    void updateTcontrolFields();
 
     /// With TCONTROL (Sdtrig reentrancy option 2), bit 3 (breakpoint) of MEDELEG is
     /// read-only zero.
@@ -2847,6 +2853,8 @@ namespace WdRiscv
     /// Save TCONTROL.MTE into TCONTROL.MPTE. This is called on traps to machine mode.
     void saveTcontrolMte()
     {
+      if (not triggers_.isTcontrolEnabled())
+        return;
       auto csr = getImplementedCsr(CsrNumber::TCONTROL);
       if (not csr)
 	return;
@@ -2861,6 +2869,8 @@ namespace WdRiscv
     /// Restore TCONTROL.MTE from TCONTROL.MPTE. This is called by mret.
     void restoreTcontrolMte()
     {
+      if (not triggers_.isTcontrolEnabled())
+        return;
       auto csr = getImplementedCsr(CsrNumber::TCONTROL);
       if (not csr)
 	return;

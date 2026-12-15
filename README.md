@@ -1203,7 +1203,9 @@ the MTE field of the TCONTROL CSR is zero. Bit 3 (breakpoint) of MEDELEG is read
 zero. The TCONTROL CSR must be implemented: without it, MTE is taken as zero and such
 triggers never fire in machine mode.
 
-When set to false (option 1), such triggers neither match nor fire:
+When set to false (option 1), the MTE and MPTE fields of the TCONTROL CSR are not
+implemented: they are read-only zero and are not updated by traps and mret. Such triggers
+neither match nor fire:
 * in machine mode while MSTATUS.MIE is zero;
 * in supervisor mode while MSTATUS.SIE is zero, if bit 3 of MEDELEG is one;
 * in virtual supervisor mode while VSSTATUS.SIE is zero, if bit 3 of both MEDELEG and

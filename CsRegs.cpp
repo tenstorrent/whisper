@@ -4960,6 +4960,20 @@ CsRegs<URV>::enableSdtrig(bool flag)
 
 template <typename URV>
 void
+CsRegs<URV>::updateTcontrolFields()
+{
+  auto csr = findCsr(CsrNumber::TCONTROL);
+  if (not csr)
+    return;
+  URV bits = URV(0x88);   // MTE and MPTE.
+  auto mask = csr->getReadMask();
+  csr->setReadMask(triggers_.isTcontrolEnabled() ? (mask | bits) : (mask & ~bits));
+  triggers_.enableMachineMode(tcontrolMte());
+}
+
+
+template <typename URV>
+void
 CsRegs<URV>::updateMedelegBreakpoint()
 {
   auto csr = findCsr(CsrNumber::MEDELEG);
