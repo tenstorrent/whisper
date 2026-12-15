@@ -21,8 +21,8 @@ test-rv64.elf: test.S test.ld
 test-rv32.elf: test.S test.ld
 	$(CC) $(CFLAGS) -march=rv32ima_zicsr -mabi=ilp32 test.S -o $@
 
-# Each runs without an IMSIC, where sireg* outside the CTR and Smcdeleg ranges is
-# illegal, and with one.
+# Each runs without an IMSIC, where sireg* outside the CTR, Smcdeleg and iprio ranges
+# is illegal, and with one.
 check: $(TESTS)
 	for xlen in 64 32; do \
 	  for cfg in counters.json counters.json,imsic.json; do \

@@ -392,8 +392,11 @@ namespace WdRiscv
 
     /// Initiate a write for a store instruction bypassing the merge
     /// buffer. When the cache flag is false, we should bypass the cache as well.
+    /// When skipMem is true, the store was dropped by the RTL: it is drained
+    /// without updating memory or the cache.
     bool mcmBypass(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t addr,
-                   unsigned size, uint64_t data, unsigned elem, unsigned field, bool cache);
+                   unsigned size, uint64_t data, unsigned elem, unsigned field, bool cache,
+                   bool skipMem = false);
 
     /// Initiate a fetch of a line from memory into the isntruction
     /// cache.

@@ -363,6 +363,9 @@ Mcm<URV>::getLdStDataVectors(const Hart<URV>& hart, const McmInstr& instr,
   unsigned elemSize = info.elemSize_;
   assert(elemSize != 0);
   unsigned elemsPerVec = hart.vecRegSize() / elemSize;
+  assert(elemsPerVec > 0);
+  if (elemsPerVec == 0)
+    return 0;
 
   // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
   std::array<bool, 32> referenced; referenced.fill(false);
@@ -476,6 +479,9 @@ Mcm<URV>::updateVecLoadDependencies(const Hart<URV>& hart, const McmInstr& instr
   unsigned elemSize = info.elemSize_;
   assert(elemSize != 0);
   unsigned elemsPerVec = hart.vecRegSize() / elemSize;
+  assert(elemsPerVec > 0);
+  if (elemsPerVec == 0)
+    return;
 
   bool unitStride = isUnitStride(info);
   bool stride0 = info.isStrided_ and info.stride_ == 0 and info.fields_ == 0;
@@ -1011,7 +1017,8 @@ Mcm<URV>::mergeBufferInsert(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64
 template <typename URV>
 bool
 Mcm<URV>::bypassOp(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t pa,
-                   unsigned size, uint64_t rtlData, unsigned elemIx, unsigned field, bool cache)
+                   unsigned size, uint64_t rtlData, unsigned elemIx, unsigned field, bool cache,
+                   bool skipMem)
 {
   if (not updateTime("Mcm::writeOp", time))
     return false;
@@ -1060,8 +1067,9 @@ Mcm<URV>::bypassOp(Hart<URV>& hart, uint64_t time, uint64_t tag, uint64_t pa,
   instr->addMemOp(sysMemOps_.size());
   sysMemOps_.push_back(op);
 
-  result = pokeHartMemory(hart, pa, rtlData, size, cache) and result;
-  
+  if (not skipMem)
+    result = pokeHartMemory(hart, pa, rtlData, size, cache) and result;
+
   instr->complete_ = checkStoreComplete(hartIx, *instr);
   if (instr->complete_)
     {
@@ -1308,6 +1316,11 @@ Mcm<URV>::checkCmo(Hart<URV>& hart, const McmInstr& instrB) const
       return true;
     }
 
+  // A complete cbo.flush/clean/inval has exactly one memory op: the size-0 bypass.
+  assert(instrB.memOps_.size() == 1);
+  const auto& opB = sysMemOps_.at(instrB.memOps_.at(0));
+  uint64_t low = lineNum(opB.pa_) * mergeBufferLineSize();
+
   // For cbo.flush/clean/inval, all preceding (in program order) overlapping stores/AMOs
   // must have drained. This method (checkCmo) is called at completion time.
   const auto& instrVec = hartData_.at(hartIx).instrVec_;
@@ -1323,7 +1336,13 @@ Mcm<URV>::checkCmo(Hart<URV>& hart, const McmInstr& instrB) const
 	continue;
 
       const DecodedInst& di = instrA.di_;
-      if ((di.isStore() or di.isAmo()) and overlaps(instrA, instrB))
+      if (not di.isStore() and not di.isAmo() and not di.isVectorStore())
+        continue;
+
+      // Only the bytes of A that have not drained yet matter. A store that crosses a
+      // memory type boundary can have one part drained (and complete) while the other is
+      // still in flight; the drained part is not ordered by the CMO.
+      if (hasUndrainedBytes(instrA, low, low + mergeBufferLineSize()))
 	{
           cerr << (ppoWarn_ ? "Warning: " : "Error: ")
                << "PPO rule 1 failed: hart-id=" << hart.hartId() << " tag1="
@@ -1333,6 +1352,75 @@ Mcm<URV>::checkCmo(Hart<URV>& hart, const McmInstr& instrB) const
     }
 
   return true;
+}
+
+
+template <typename URV>
+bool
+Mcm<URV>::hasUndrainedBytes(const McmInstr& instr, uint64_t low, uint64_t high) const
+{
+  if (instr.di_.isVector())
+    {
+      // Bytes of a vector store come from the element references (elements may overlap).
+      // Count how many times each byte in range is covered, then subtract the bytes
+      // covered by write ops. See checkStoreComplete.
+      const auto& vecRefMap = hartData_.at(instr.hartIx_).vecRefMap_;
+      auto iter = vecRefMap.find(instr.tag_);
+      if (iter == vecRefMap.end())
+        return true;   // No element references: assume the whole store is in flight.
+
+      std::unordered_map<uint64_t, unsigned> byteCover;
+      for (const auto& ref : iter->second.refs_)
+        for (uint64_t pa = std::max<uint64_t>(ref.pa_, low); pa < ref.pa_ + ref.size_ and pa < high; ++pa)
+          byteCover[pa]++;
+
+      for (auto opIx : instr.memOps_)
+        {
+          if (opIx >= sysMemOps_.size())
+            continue;
+          const auto& op = sysMemOps_.at(opIx);
+          if (op.isRead_)
+            continue;
+          for (uint64_t pa = std::max<uint64_t>(op.pa_, low); pa < op.pa_ + op.size_ and pa < high; ++pa)
+            {
+              auto it = byteCover.find(pa);
+              if (it != byteCover.end() and it->second)
+                it->second--;
+            }
+        }
+
+      return std::ranges::any_of(byteCover, [](const auto& entry) { return entry.second != 0; });
+    }
+
+  // Bytes of a scalar store/AMO come from physAddr_ and, for a page-crossing access,
+  // physAddr2_. See checkStoreComplete.
+  uint64_t addr = instr.physAddr_, addr2 = instr.physAddr2_, size = instr.size_;
+  uint64_t size1 = (addr == addr2) ? size : std::min<uint64_t>(size, offsetToNextPage(addr));
+
+  for (uint64_t i = 0; i < size; ++i)
+    {
+      uint64_t pa = i < size1 ? addr + i : addr2 + (i - size1);
+      if (pa < low or pa >= high)
+        continue;
+
+      bool drained = false;
+      for (auto opIx : instr.memOps_)
+        {
+          if (opIx >= sysMemOps_.size())
+            continue;
+          const auto& op = sysMemOps_.at(opIx);
+          if (not op.isRead_ and op.overlaps(pa))
+            {
+              drained = true;
+              break;
+            }
+        }
+
+      if (not drained)
+        return true;
+    }
+
+  return false;
 }
 
 

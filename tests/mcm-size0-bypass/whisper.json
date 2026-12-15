@@ -1,0 +1,10 @@
+{
+  "isa": "rv64imasu_zicsr_zifencei_zicbom",
+  "memmap": {
+    "size": "0x100000000", "page_size": 4096,
+    "pma": [
+      { "low": "0x80000000", "high": "0x800fffff",
+        "attribs": [ "read", "write", "exec", "amo", "rsrv", "idempotent", "cacheable" ] }
+    ]
+  }
+}

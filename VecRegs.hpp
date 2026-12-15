@@ -562,6 +562,26 @@ namespace WdRiscv
     void configVmvrIgnoreVill(bool flag)
     { vmvrIgnoreVill_ = flag; }
 
+    /// Mark the vector engine as supporting 32-bit floating point. This is always true
+    /// for the V extension. This maybe false for some of the Zve* extensions.
+    void configFp32(bool flag)
+    { hasFp32_ = flag; }
+
+    /// Mark the vector engine as supporting 64-bit floating point. This is always true
+    /// for the V extension. This maybe false for some of the Zve* extensions.
+    void configFp64(bool flag)
+    { hasFp64_ = flag; }
+
+    /// Return true if 32-bit floating point is supported by the vector engine.  The V
+    /// extension always has 32 and 64-bit FP. The Zve* extensions may or may not.
+    bool hasFp32() const
+    { return hasFp32_; }
+
+    /// Return true if 64-bit floating point is supported by the vector engine.  The V
+    /// extension always has 32 and 64-bit FP. The Zve* extensions may or may not.
+    bool hasFp64() const
+    { return hasFp64_; }
+
     /// Return true if elems/vstart is a multiple of EGS and false otherwise.
     static bool validateForEgs(unsigned egs, unsigned& vl, unsigned& vstart);
 
@@ -986,6 +1006,11 @@ namespace WdRiscv
       return {&data_.at(size_t(vecIx)*bytesPerReg_), bytesPerReg_};
     }
 
+    /// Make illegal every element-width/group-multiplier combination whose element width
+    /// is greater than maxBytes bytes. This only clears entries of legalConfigs_ and
+    /// is used to restrict the legal SEWs to those of the Zve32x extension (ELEN=32).
+    void limitLegalMaxElemBytes(unsigned maxBytes);
+
     /// It is convenient to construct an empty register file (bytesPerReg = 0)
     /// and configure it later. Old configuration is lost. Register of
     /// newly configured file are initialized to zero.
@@ -1083,6 +1108,8 @@ namespace WdRiscv
     bool vmvrIgnoreVill_ = false;   // If true, allow vmv*r.v instructions to execute when vill is set.
     bool altfmt_ = false;           // If true use BFloat16 instead of Float16 for half-precision.
     bool agnOverride_ = true;       // If true override VTYPE agnostic bits for dest-source overlap.
+    bool hasFp32_ = false;          // True if vector engine supports 32-bit floating point.
+    bool hasFp64_ = false;          // True if vector engine support 64-bit floating point.
 
     uint32_t groupX8_ = 8;    // Group multiplier as a number scaled by 8.
     uint32_t sewInBits_ = 8;  // SEW expressed in bits (Byte corresponds to 8).

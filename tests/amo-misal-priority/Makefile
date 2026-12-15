@@ -5,8 +5,7 @@
 
 # Any RISC-V gcc/binutils will do, the tests don't use a libc.
 TOOLCHAIN ?= riscv64-unknown-linux-gnu-
-AS        = $(TOOLCHAIN)as
-LD        = $(TOOLCHAIN)ld
+AS        = $(TOOLCHAIN)gcc
 WHISPER  ?= ../../build-$(shell uname -s)/whisper
 
 TESTS = amo_granule amo_pf
@@ -16,8 +15,8 @@ TESTS = amo_granule amo_pf
 all: $(addsuffix .elf,$(TESTS))
 
 %.elf: %.S
-	$(AS) -march=rv64ima_zicsr $< -o $*.o
-	$(LD) -Ttext=0x80000000 -Tdata=0x80020000 $*.o -o $@
+	$(AS) -march=rv64imafd_zicsr -nostdlib $< -o $@ -Ttext=0x80000000 -Tdata=0x80020000
+
 
 # Each test writes 1 to tohost when it passes; whisper reports any other value as a
 # failed stop and exits non-zero.

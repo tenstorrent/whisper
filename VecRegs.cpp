@@ -62,6 +62,21 @@ VecRegs::~VecRegs()
 
 
 void
+VecRegs::limitLegalMaxElemBytes(unsigned maxBytes)
+{
+  for (unsigned i = 0; i <= unsigned(ElementWidth::Word32); ++i)
+    {
+      auto ew = ElementWidth(i);
+      if (elemWidthInBytes(ew) > maxBytes)
+        {
+          auto& groupFlags = legalConfigs_.at(size_t(ew));
+          groupFlags.assign(groupFlags.size(), false);
+        }
+    }
+}
+
+
+void
 VecRegs::config(unsigned bytesPerReg, unsigned minBytesPerElem,
 		unsigned maxBytesPerElem,
 		std::unordered_map<GroupMultiplier, unsigned>* minSewPerLmul,
@@ -181,7 +196,7 @@ VecRegs::config(unsigned bytesPerReg, unsigned minBytesPerElem,
 	      groupFlags.at(size_t(group)) = false;
 	  }
 
-      // Allow user to set a smaller maximu sew for an LMUL setting tan maxBytesPerElem
+      // Allow user to set a smaller maximum sew for an LMUL setting than maxBytesPerElem
       if (maxSewPerLmul)
 	for (auto const& [group, max] : *maxSewPerLmul)
 	  {

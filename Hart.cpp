@@ -353,7 +353,13 @@ Hart<URV>::setupVirtMemCallbacks()
       }
 
     auto pma = pmaMgr_.accessPma(addr);
-    if (not pma.isRead() or  (noPtesInIo_ and pma.isIo()))
+    pma = overridePmaWithPbmt(pma, virtMem_.lastPbmt());
+
+    // Some harts allow PTEs to be in IO or NC regions. Fail if not allowed.
+    if ((noPtesInIo_ and pma.isIo()) or (noPtesInNc_ and pma.isNc()))
+      return false;
+
+    if (not pma.isRead())
       return false;
 
     // Proceed with normal memory read based on size.
@@ -554,7 +560,17 @@ Hart<URV>::checkPmpCsrs() const
       for (unsigned ix = 0; ix < 16; ++ix)
         {
           auto num = CsRegs<URV>::advance(CsrNumber::PMPCFG0, ix);
-          if (csRegs_.isImplemented(num) or (ix % 2) != 0)
+          if ((ix % 2) != 0)
+            {
+              // Odd numbered PMPCFG CSRs do not exist in RV64.
+              if (csRegs_.isImplemented(num))
+                {
+                  cerr << "Error: Odd numbered PMPCFG" << ix << " CSR should not be implemented in RV64.\n";
+                  return false;
+                }
+              continue;
+            }
+          if (csRegs_.isImplemented(num))
             continue;
           cerr << "Error: CSR PMPCFG" << ix << " is marked not implemented in the config file.\n";
           cerr << "Error: All even numbered PMPCFG CSRs must be implemented.\n";
@@ -654,16 +670,8 @@ Hart<URV>::processExtensions(bool verbose)
         std::cerr << "Warning: Multiply extension (M) is not in the ISA string yet MISA.M is being set.\n";
     }
 
-  flag = value & (URV(1) << ('v' - 'a'));  // User-mode option.
-  if (flag and not (extensionIsEnabled(RvExtension::F) and extensionIsEnabled(RvExtension::D)))
-    {
-      flag = false;
-      if (verbose and hartIx_ == 0)
-	std::cerr << "Warning: Bit 21 (v) is set in the MISA register but the d/f "
-		  << "extensions are not enabled -- ignored\n";
-    }
-  flag = flag and isa_.isEnabled(RvExtension::V);
-  enableVectorExtension(flag);
+  // Enable/disable V or enable one or more of its sub-extensions.
+  processVectorExtensions(verbose);
 
   if (verbose and hartIx_ == 0)
     for (auto ec : { 'j', 'k', 'l', 'n', 'o', 'p',
@@ -778,6 +786,13 @@ Hart<URV>::processExtensions(bool verbose)
     enableSvinval(true);
   if (isa_.isEnabled(RvExtension::Svnapot))
     enableTranslationNapot(true);
+  if (isa_.isEnabled(RvExtension::Svpbmt) and mxlen_ == 32)
+    {
+      // The PBMT field is in bits 62:61 of a PTE: Svpbmt is only defined for RV64.
+      if (hartIx_ == 0)
+        std::cerr << "Warning: Extension Svpbmt is not supported on RV32 -- ignored\n";
+      isa_.enable(RvExtension::Svpbmt, false);
+    }
   if (isa_.isEnabled(RvExtension::Svpbmt))
     enableTranslationPbmt(true);
   if (isa_.isEnabled(RvExtension::Svadu))
@@ -1162,25 +1177,62 @@ void
 Hart<URV>::resetVector()
 {
   using std::cerr;
+  using enum RvExtension;
+
+  bool configured = vecRegs_.registerCount() > 0;
+  uint32_t isaBytesPerReg = isaVecBytesPerReg();  // Vec size defined by ISA string.
+  if (not configured and isaBytesPerReg == 0)
+    isaBytesPerReg = std::is_same<URV, uint32_t>::value ? 32 : 64;
+
+  uint32_t minBytesPerElem = 1;
+  std::unordered_map<GroupMultiplier, unsigned>* minSewPerLmul = nullptr;
+  std::unordered_map<GroupMultiplier, unsigned>* maxSewPerLmul = nullptr;
 
   if (isRvv())
     {
-      bool configured = vecRegs_.registerCount() > 0;
-      uint32_t isaBytesPerReg = isaVecBytesPerReg();  // Vec size defined by ISA string.
       if (not configured)
         {
-          if (isaBytesPerReg == 0)
-            isaBytesPerReg = std::is_same<URV, uint32_t>::value ? 32 : 64;
-
           constexpr uint32_t maxBytesPerElem = std::is_same<URV, uint32_t>::value ? 4 : 8;
-          vecRegs_.config(
-                          isaBytesPerReg,
-                          1 /*minBytesPerElem*/,
-                          maxBytesPerElem,
-                          nullptr /*minSewPerLmul*/,
-                          nullptr /*maxSewPerLmul*/
-                          );
+          vecRegs_.config(isaBytesPerReg, minBytesPerElem, maxBytesPerElem,
+                          minSewPerLmul, maxSewPerLmul);
         }
+
+      // Zve32x/Zve32f in the ISA string (without a wider Zve extension) restricts the
+      // element width to ELEN=32 even when V is also present.
+      if (isa_.isEnabled(Zve32x) and
+          not (isa_.isEnabled(Zve64x) or isa_.isEnabled(Zve64f) or isa_.isEnabled(Zve64d)))
+        vecRegs_.limitLegalMaxElemBytes(4);
+      vecRegs_.configFp32(true);
+      vecRegs_.configFp64(true);
+    }
+  else if (isRvzve())
+    {
+      uint32_t maxBytesPerElem = 4;
+      if (isa_.isEnabled(Zve64x) or isa_.isEnabled(Zve64f) or isa_.isEnabled(Zve64d))
+        maxBytesPerElem = 8;
+
+      if (not configured)
+        vecRegs_.config(isaBytesPerReg, minBytesPerElem, maxBytesPerElem,
+                        minSewPerLmul, maxSewPerLmul);
+      else
+        // Keep the configured register size but never allow an element wider than ELEN.
+        vecRegs_.limitLegalMaxElemBytes(maxBytesPerElem);
+
+      if (isa_.isEnabled(Zve32f) or isa_.isEnabled(Zve64f))
+        vecRegs_.configFp32(true);
+
+      if (isa_.isEnabled(Zve64d))
+        vecRegs_.configFp64(true);
+    }
+
+  if (isRvvOrRvzve())
+    {
+      // Zve32x has ELEN=32: SEW greater than 32 is illegal unless a wider Zve extension
+      // (Zve64x, Zve64f, or Zve64d) is also enabled.
+      if (isa_.isEnabled(RvExtension::Zve32x) and
+          not (isa_.isEnabled(RvExtension::Zve64x) or isa_.isEnabled(RvExtension::Zve64f) or
+               isa_.isEnabled(RvExtension::Zve64d)))
+        vecRegs_.limitLegalMaxElemBytes(4);
 
       unsigned bytesPerReg = vecRegs_.bytesPerRegister();
       if (hartIx_ == 0 and bytesPerReg < isaBytesPerReg)
@@ -1220,9 +1272,9 @@ Hart<URV>::resetVector()
       zvtState_.config(std::max(vlen / 4, 4u));
     }
 
-  // Set VS to initial in MSTATUS if linux/newlib emulation. This
+  // If vector present, set VS to initial in MSTATUS if linux/newlib emulation. This
   // allows linux/newlib program to run without startup code.
-  if (isRvv() and (newlib_ or linux_))
+  if (isRvvOrRvzve() and (newlib_ or linux_))
     {
       URV val = csRegs_.peekMstatus();
       MstatusFields<URV> fields(val);
@@ -3320,6 +3372,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   uint64_t steePhysAddr = 0;
   pa = pa2 = steePhysAddr = va;
   gpa = 0;
+  bool ioPbmt = false;   // True if the page of the fetch is PBMT=IO.
   if (isRvs() and not mPriv())
     {
       gpa = va;
@@ -3327,6 +3380,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
       if (cause != ExceptionCause::NONE)
 	return cause;
       steePhysAddr = pa;
+      ioPbmt = virtMem_.lastEffectivePbmt() == VirtMem::Pbmt::Io;
     }
 
   if (va & 1)
@@ -3351,9 +3405,10 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
       pa = stee_.clearSecureBits(pa);
     }
 
-  // Check PMA and trap on missing exec permission unless in debug mode program buffer.
+  // Check PMA and trap on missing exec permission unless in debug mode program buffer. A
+  // PBMT=IO page may be configured to not allow fetch.
   auto pma = pmaMgr_.accessPma(pa);
-  if (not pma.isExec())
+  if (not pma.isExec() or (fetchFromIoPbmtAccessFault_ and ioPbmt))
     if (not exemptedDebugModeFetch(pa))
       return ExceptionCause::INST_ACC_FAULT;
 
@@ -3409,6 +3464,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
   gpa = pa2;
   auto pi = memory_.getPageIx(pa);
   auto pi2 = memory_.getPageIx(pa2);
+  bool ioPbmt2 = ioPbmt;   // True if the page of the upper half is PBMT=IO.
   if (pi != pi2 and translate)
     {
       auto cause = virtMem_.translateForFetch(va2, privilegeMode(), virtMode(), gpa, pa2);
@@ -3417,6 +3473,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
           va += 2;  // To report faulting portion of fetch.
           return cause;
         }
+      ioPbmt2 = virtMem_.lastEffectivePbmt() == VirtMem::Pbmt::Io;
     }
 
   // Check PMP and trap on missing exec permission unless in debug mode program buffer.
@@ -3445,7 +3502,7 @@ Hart<URV>::fetchInstNoTrap(uint64_t& va, uint64_t& pa, [[maybe_unused]] uint64_t
     }
 
   auto pma2 = pmaMgr_.accessPma(pa2);
-  if (not pma2.isExec())
+  if (not pma2.isExec() or (fetchFromIoPbmtAccessFault_ and ioPbmt2))
     if (not exemptedDebugModeFetch(pa2))
       {
         va += 2;  // To report faulting portion of fetch.
@@ -5432,7 +5489,7 @@ template <typename URV>
 bool
 Hart<URV>::peekVecReg(unsigned ix, std::vector<uint8_t>& value) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())   // If not vector present
     return false;
 
   if (ix >= vecRegs_.size())
@@ -5453,7 +5510,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecReg(unsigned ix, const std::vector<uint8_t>& val)
 {
-  if (not isRvv() or ix >= vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix >= vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5479,7 +5536,7 @@ template <typename URV>
 bool
 Hart<URV>::peekVecRegLsb(unsigned ix, std::vector<uint8_t>& value) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())
     return false;
 
   if (ix >= vecRegs_.size())
@@ -5500,7 +5557,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecRegLsb(unsigned ix, const std::vector<uint8_t>& val)
 {
-  if (not isRvv() or ix >= vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix >= vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5522,7 +5579,7 @@ template <typename URV>
 bool
 Hart<URV>::pokeVecRegLsb(unsigned ix, const std::span<const uint8_t>& val)
 {
-  if (not isRvv() or ix > vecRegs_.size() or val.empty())
+  if (not isRvvOrRvzve() or ix > vecRegs_.size() or val.empty())
     return false;
 
   auto regData = vecRegs_.getVecData(ix);
@@ -5612,7 +5669,7 @@ template <typename URV>
 bool
 Hart<URV>::findVecReg(std::string_view name, unsigned& num) const
 {
-  if (not isRvv())
+  if (not isRvvOrRvzve())
     return false;
 
   return VecRegs::findReg(name, num);
@@ -6922,7 +6979,7 @@ Hart<URV>::simpleRun()
       while (true)
         {
           bool hasLim = (instCountLim_ < ~uint64_t(0)) or bbFile_ or instrLineTrace_;
-          hasLim = hasLim or isRvs() or isRvu() or isRvv() or hasAclint() or imsic_ or aplic_;
+          hasLim = hasLim or isRvs() or isRvu() or isRvvOrRvzve() or hasAclint() or imsic_ or aplic_;
           hasLim = hasLim or traceCacheOn_;
           hasLim = hasLim or canReceiveInterrupts() or hintOps_;
           hasLim = hasLim or isRvsmdbltrp();  // Only the loop with a limit checks the critical-error state.
@@ -13888,9 +13945,7 @@ Hart<URV>::vsSiregInaccessible(CsrNumber csr) const
   URV sel = 0;
   if (not peekCsr(CsrNumber::VSISELECT, sel))
     return false;
-  if (sel >= 0x70 and sel <= 0xff)
-    return true;
-  return sel >= 0x30 and sel <= 0x3f and csr != CsrNumber::SIREG;
+  return (sel >= 0x30 and sel <= 0x3f) or (sel >= 0x70 and sel <= 0xff);
 }
 
 
@@ -14117,16 +14172,28 @@ Hart<URV>::imsicTrap(const DecodedInst* di, CsrNumber csr, bool virtMode)
         }
       // Valid ACLIC access — fall through to return true.
     }
-  else if (csr == CN::MIREG and not virtMode and mPriv() and csRegs_.isIprioArraySelect(csRegs_.peekMiselect()))
+  else if ((csr == CN::MIREG and not virtMode and mPriv() and
+            csRegs_.isIprioArraySelect(csRegs_.peekMiselect())) or
+           (csr == CN::SIREG and not virtMode and not uPriv() and
+            csRegs_.isIprioArraySelect(peekCsr(CN::SISELECT))))
     {
-      // Smaia without an IMSIC: the machine-level iprio array exists (read-only zero).
-      // Odd selects of RV64 raise illegal instruction in CsRegs::readMireg/writeMireg.
+      // Smaia without an IMSIC: the machine- and supervisor-level iprio arrays exist
+      // (read-only zero). Odd selects of RV64 raise illegal instruction in
+      // CsRegs::readMireg/writeMireg and CsRegs::readSireg/writeSireg.
       return false;
     }
   else if (csr == CN::MTOPEI or csr == CN::STOPEI or csr == CN::VSTOPEI or
            isIregCsr(csr))
     {
-      illegalInst(di);
+      // Without an IMSIC no guest interrupt file exists, so the VS-level stopei (really
+      // vstopei) and the sireg* (really vsireg*) at vsiselect 0x30-0x3F and 0x70-0xFF are
+      // inaccessible at VS level: a virtual instruction. Every other access is illegal.
+      bool vsInaccessible = virtMode and (csr == CN::STOPEI or csr == CN::VSTOPEI or
+                                          vsSiregInaccessible(csr));
+      if (vsInaccessible)
+        virtualInst(di);
+      else
+        illegalInst(di);
       return true;
     }
 

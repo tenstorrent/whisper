@@ -147,6 +147,11 @@ static constexpr auto STRING_EXT_PAIRS = std::to_array<std::pair<std::string_vie
   { "zvl256b", RvExtension::Zvl256b },
   { "zvl512b", RvExtension::Zvl512b },
   { "zvl1024b", RvExtension::Zvl1024b },
+  { "zve32x", RvExtension::Zve32x },
+  { "zve32f", RvExtension::Zve32f },
+  { "zve64x", RvExtension::Zve64x },
+  { "zve64f", RvExtension::Zve64f },
+  { "zve64d", RvExtension::Zve64d },
   { "smcdeleg", RvExtension::Smcdeleg },
   { "smcsrind", RvExtension::Smcsrind },
   { "sscsrind", RvExtension::Sscsrind },
@@ -331,6 +336,11 @@ Isa::Isa()
   infoVec_.at(extIx(RvExtension::Zvl256b)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvl512b)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvl1024b)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zve32x)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zve32f)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zve64x)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zve64f)) = Info{ {{1,0}}, {1,0} };
+  infoVec_.at(extIx(RvExtension::Zve64d)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvtbase)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvt8e)) = Info{ {{1,0}}, {1,0} };
   infoVec_.at(extIx(RvExtension::Zvt16e)) = Info{ {{1,0}}, {1,0} };
@@ -710,6 +720,10 @@ Isa::applyIsaString(std::string_view isaStr)
 	for (RVE subExt : { RVE::Zvkned, RVE::Zvknhb, RVE::Zvkb } )
 	  enable(subExt, true);
 
+      // Zve32f includes Zve32x.
+      if (ext == RVE::Zve32f)
+	enable(RVE::Zve32x, true);
+
       if (ext == RVE::Zabha)
 	enable(RVE::Zaamo, true);
 
@@ -781,6 +795,8 @@ Isa::applyIsaString(std::string_view isaStr)
     // zvabd.adoc: "The Zvabd extension depends upon Zve32x." Whisper models
     // the vector extensions as V, so Zvabd requires V.
     { RvExtension::Zvabd,       RvExtension::V,       "zvabd",       "v"       },
+    // The Zve32f extension depends on the Zve32x and F extensions (Zve32x is implied).
+    { RvExtension::Zve32f,      RvExtension::F,       "zve32f",      "f"       },
 //  { RvExtension::Smip,     RvExtension::Smcsps,   "smip",     "smcsps"   },
 //  { RvExtension::Ssip,     RvExtension::Sscsps,   "ssip",     "sscsps"   },
   });
