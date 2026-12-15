@@ -7768,6 +7768,27 @@ Hart<URV>::setPerfApi(std::shared_ptr<TT_PERF::PerfApi<URV>> perfApi)
 }
 
 
+/// Set bit to the position, in the MIP-ordered deferred-interrupts mask, of the deferral
+/// bit that corresponds to the VS interrupt with the given interrupt identity (the IID
+/// reported by VSTOPI). Return false if there is no such bit: the IID has no MIP bit or it
+/// does not fit in a mask of width bits. VS interrupts are reported with the IID of the
+/// corresponding S interrupt (SSI 1, STI 5, SEI 9) but live one bit higher in MIP (VSSI 2,
+/// VSTI 6, VSEI 10), see AIA 6.3.3. Interrupts 13 and above (hvien/hvip) are their own bit.
+static bool
+vsIidDeferralBit(unsigned iid, unsigned width, unsigned& bit)
+{
+  using IC = InterruptCause;
+  if (iid == unsigned(IC::S_SOFTWARE) or iid == unsigned(IC::S_TIMER) or
+      iid == unsigned(IC::S_EXTERNAL))
+    bit = iid + 1;
+  else if (iid >= 13)
+    bit = iid;
+  else
+    return false;
+  return bit < width;
+}
+
+
 template <typename URV>
 bool
 Hart<URV>::isInterruptPossible(URV mip, URV sip, [[maybe_unused]] URV vsip,
@@ -7863,7 +7884,9 @@ Hart<URV>::isInterruptPossible(URV mip, URV sip, [[maybe_unused]] URV vsip,
           if (vstopi)
             {
               unsigned iid = vstopi >> 16;  // Interrupt id.
-              if (deferredInterrupts_ & (URV(1) << (iid+1))) // Deferred interrupts are on MIP where VS interrupts are r-shifted by 1.
+              unsigned deferBit = 0;
+              if (vsIidDeferralBit(iid, 8*sizeof(URV), deferBit) and
+                  ((deferredInterrupts_ >> deferBit) & 1))
                 return false;
               cause = static_cast<InterruptCause>(iid);
               return true;
@@ -7892,7 +7915,7 @@ Hart<URV>::isInterruptPossible(InterruptCause& cause, PrivilegeMode& nextMode, b
 
   mip &= ~deferredInterrupts_;  // Inhibited by test-bench.
   sip &= ~deferredInterrupts_;
-  vsip &= ~(deferredInterrupts_ >> 1);
+  vsip &= ~deferredInterrupts_;  // Both are in MIP bit order (VSSI is bit 2).
 
   if (not (mip & effectiveMie_) and
       not (sip & effectiveSie_) and
