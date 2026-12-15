@@ -630,6 +630,96 @@ unsigned testAtsT2gpaPmpOnSpa() {
   return errors;
 }
 
+// An ATS Translation Request with Execute Requested whose leaf PTE is readable but not
+// executable is not a fault (IOMMU spec, "PCIe ATS translation request handling"): the
+// completion is Success with Exe=0 and R/W from the page tables. Return error count.
+unsigned testAtsExecWithoutX() {
+  std::cout << "\n=== ATS Execute Requested, Leaf Without X ===\n";
+
+  unsigned errors = 0;
+
+  // First stage leaf with R=1, X=0 (see setupPageTablesForDevice).
+  {
+    AtsTestHelper helper;
+    constexpr uint32_t devId = 0x123;
+    helper.setupDeviceContextWithBuilder(devId, true, false);
+    auto& iommu = helper.getIommu();
+
+    uint64_t fqPpn = helper.getMemoryManager().getFreePhysicalPages(1);
+    iommu.writeFqb((fqPpn << 10) | 1, 3);
+    iommu.writeFqh(0);
+    iommu.writeFqcsr(0x1);
+    uint32_t fqtBefore = iommu.readFqt();
+
+    IommuRequest req = AtsTestHelper::createAtsRequest(devId, 0x1000);
+    req.atsExec = true;
+    Iommu::AtsResponse resp;
+    unsigned cause = 0;
+    iommu.atsTranslate(req, resp, cause);
+    bool ok = resp.successful() and resp.readPerm and not resp.execPerm and
+              resp.translatedAddr != 0 and iommu.readFqt() == fqtBefore;
+    check("First stage leaf X=0: Success, R=1, Exe=0, address returned, no fault record", ok);
+    if (not ok)
+      {
+        std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                  << " R=" << resp.readPerm << " W=" << resp.writePerm << " X=" << resp.execPerm
+                  << " addr=0x" << std::hex << resp.translatedAddr << std::dec << '\n';
+        ++errors;
+      }
+  }
+
+  // Second stage leaf with X=0 (first stage leaf R=W=X=1), then X=1 as a control.
+  for (bool gx : { false, true })
+    {
+      AtsTestHelper helper;
+      constexpr uint32_t devId = 0x456;
+      helper.setupDeviceContextWithBuilder(devId, true, true);
+      auto& iommu = helper.getIommu();
+      const auto& dc = helper.getDeviceContext(devId);
+
+      constexpr uint64_t iova = 0x5000, gpa = 0x40010000, spa = 0x80010000;
+      pte_t pte;
+      pte.bits.V = pte.bits.R = pte.bits.W = pte.bits.X = pte.bits.U = 1;
+      pte.bits.A = pte.bits.D = 1;
+      pte.bits.PPN = gpa >> 12;
+      bool built = helper.getTableBuilder().addSStagePageTableEntry(Iosatp(dc.fsc_), iova, pte, 0);
+
+      TT_IOMMU::Iohgatp iohgatp;
+      iohgatp.value_ = dc.iohgatp_;
+      gpte_t gpte;
+      gpte.bits.V = gpte.bits.R = gpte.bits.W = gpte.bits.U = 1;
+      gpte.bits.X = gx;
+      gpte.bits.A = gpte.bits.D = 1;
+      gpte.bits.PPN = spa >> 12 & ~uint64_t(0x3ffff);
+      built = built and helper.getTableBuilder().addGStagePageTableEntry(iohgatp, false,
+                                                                        0x40000000, gpte, 2);
+      check("Table setup", built);
+      if (not built)
+        {
+          ++errors;
+          continue;
+        }
+
+      IommuRequest req = AtsTestHelper::createAtsRequest(devId, iova);
+      req.atsExec = true;
+      Iommu::AtsResponse resp;
+      unsigned cause = 0;
+      iommu.atsTranslate(req, resp, cause);
+      bool ok = resp.successful() and resp.readPerm and resp.writePerm and
+                resp.execPerm == gx and (resp.translatedAddr & ~uint64_t(0xfff)) == gpa;
+      check(gx ? "Second stage leaf X=1: Success, R=W=1, Exe=1"
+               : "Second stage leaf X=0: Success, R=W=1, Exe=0", ok);
+      if (not ok)
+        {
+          std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                    << " R=" << resp.readPerm << " W=" << resp.writePerm << " X=" << resp.execPerm
+                    << " addr=0x" << std::hex << resp.translatedAddr << std::dec << '\n';
+          ++errors;
+        }
+    }
+  return errors;
+}
+
 int main(int, char**) {
   std::cout << "=== IOMMU ATS Unified Tests (Refactored with TableBuilder) ===\n";
 
@@ -642,6 +732,7 @@ int main(int, char**) {
     testTableBuilderStats();
     errors += testAtsSpaPmpDenied();
     errors += testAtsT2gpaPmpOnSpa();
+    errors += testAtsExecWithoutX();
 
     std::cout << "\n=== All ATS tests completed: " << errors << " failure(s) ===\n";
     return errors == 0 ? 0 : 1;
