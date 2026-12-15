@@ -528,7 +528,7 @@ Hart<URV>::getImplementedCsrs(std::vector<CsrNumber>& vec) const
 
 template <typename URV>
 bool
-Hart<URV>::checkPmpCsrs() const
+Hart<URV>::checkPmpCsrs()
 {
   using std::cerr;
 
@@ -565,8 +565,10 @@ Hart<URV>::checkPmpCsrs() const
               // Odd numbered PMPCFG CSRs do not exist in RV64.
               if (csRegs_.isImplemented(num))
                 {
-                  cerr << "Error: Odd numbered PMPCFG" << ix << " CSR should not be implemented in RV64.\n";
-                  return false;
+                  cerr << "Warning: Odd numbered PMPCFG" << ix << " CSR does not exist in RV64 -- ignored.\n";
+                  auto csr = csRegs_.findCsr(num);
+                  if (csr)
+                    csr->setImplemented(false);
                 }
               continue;
             }

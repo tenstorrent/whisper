@@ -3748,8 +3748,9 @@ namespace WdRiscv
     }
 
     /// Return true if PMPADDR/PMPCFG CSRs are configured correctly and
-    /// false otherwise.
-    bool checkPmpCsrs() const;
+    /// false otherwise. In RV64, odd numbered PMPCFG CSRs are not valid:
+    /// a warning is printed and such CSRs are marked not implemented.
+    bool checkPmpCsrs();
 
     /// Return true if this hart is in machine (M) privilege.
     bool mPriv() const
