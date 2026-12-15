@@ -2177,7 +2177,31 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
   // with a different PBMT).
   auto pbmt1 = VirtMem::Pbmt::None, pbmt2 = VirtMem::Pbmt::None;
 
-  auto checkPa = [this, pm, ldSize, misal, amo, isLr, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
+  // Check the alignment of a misaligned access whose part (at pa) has the given PMA. Return
+  // an exception cause or NONE if the misaligned access is allowed.
+  auto checkMisal = [ldSize, misal, amo, isLr] (uint64_t pa, const Pma& pma) -> EC {
+    if (not misal)
+      return EC::NONE;
+    bool ok = (amo or isLr) ? false : pma.isMisalignedOk();
+    if (amo)
+      {
+        if (auto mag = pma.misalAtomicGranule(); mag)
+          {
+            auto mask = ~uint64_t(mag - 1);
+            ok = (pa & mask) == ((pa + ldSize - 1) & mask);
+          }
+      }
+    if (not ok)
+      return pma.misalOnMisal()? EC::LOAD_ADDR_MISAL : EC::LOAD_ACC_FAULT;
+    return EC::NONE;
+  };
+
+  // With in_sequence_misaligned, the misalignment verdict of an atomic is deferred until
+  // both parts are translated and checked: the access fault for a misaligned atomic is for
+  // an access that could otherwise complete, so a page fault on the second page wins.
+  bool deferMisal = inSeqnMisaligned_ and misal and (amo or isLr);
+
+  auto checkPa = [this, pm, &checkMisal, &deferMisal, ldSize, misal, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
     ldStFaultAddr_ = va;
 
     // A misaligned access is checked as a lower part that does not cross the alignment
@@ -2213,20 +2237,11 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       if (not exemptedDebugModeDataAcc(pa))
         return EC::LOAD_ACC_FAULT;
 
-    if (misal)
-      {
-        bool ok = (amo or isLr) ? false : pma.isMisalignedOk();
-        if (amo)
-          {
-            if (auto mag = pma.misalAtomicGranule(); mag)
-              {
-                auto mask = ~uint64_t(mag - 1);
-                ok = (pa & mask) == ((pa + ldSize - 1) & mask);
-              }
-          }
-        if (not ok)
-          return pma.misalOnMisal()? EC::LOAD_ADDR_MISAL : EC::LOAD_ACC_FAULT;
-      }
+    // In-sequence mode: the misalignment verdict of an atomic is not a property of one part:
+    // it is made after both parts are translated (see checkMisal and deferMisal).
+    if (not deferMisal)
+      if (auto cause = checkMisal(pa, pma); cause != EC::NONE)
+        return cause;
 
     // In case memory size is less that what the PMA/PMP declares as accessible.
     if (pa > memory_.size() - size)
@@ -2290,6 +2305,16 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       if (inSeqnMisaligned_)
         if (auto cause = checkPa(va2, addr2, ldStPma2_, false); cause != EC::NONE)
           return cause;
+
+      if (deferMisal)
+        {
+          ldStFaultAddr_ = va1;
+          if (auto cause = checkMisal(addr1, ldStPma1_); cause != EC::NONE)
+            return cause;
+          ldStFaultAddr_ = va2;
+          if (auto cause = checkMisal(addr2, ldStPma2_); cause != EC::NONE)
+            return cause;
+        }
 
       if (not inSeqnMisaligned_)
         {
@@ -14864,7 +14889,31 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
   // with a different PBMT).
   auto pbmt1 = VirtMem::Pbmt::None, pbmt2 = VirtMem::Pbmt::None;
 
-  auto checkPa = [this, pm, stSize, misal, amo, isSc, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
+    // Check the alignment of a misaligned access whose part (at pa) has the given PMA. Return
+  // an exception cause or NONE if the misaligned access is allowed.
+  auto checkMisal = [stSize, misal, amo, isSc] (uint64_t pa, const Pma& pma) -> EC {
+    if (not misal)
+      return EC::NONE;
+    bool ok = (amo or isSc) ? false : pma.isMisalignedOk();
+    if (amo)
+      {
+        if (auto mag = pma.misalAtomicGranule(); mag)
+          {
+            auto mask = ~uint64_t(mag - 1);
+            ok = (pa & mask) == ((pa + stSize - 1) & mask);
+          }
+      }
+    if (not ok)
+      return pma.misalOnMisal()? EC::STORE_ADDR_MISAL : EC::STORE_ACC_FAULT;
+    return EC::NONE;
+  };
+
+  // With in_sequence_misaligned, the misalignment verdict of an atomic is deferred until
+  // both parts are translated and checked: the access fault for a misaligned atomic is for
+  // an access that could otherwise complete, so a page fault on the second page wins.
+  bool deferMisal = inSeqnMisaligned_ and misal and (amo or isSc);
+
+  auto checkPa = [this, pm, &checkMisal, &deferMisal, stSize, misal, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
     ldStFaultAddr_ = va;
 
     // A misaligned access is checked as a lower part that does not cross the alignment
@@ -14898,20 +14947,11 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       if (not exemptedDebugModeDataAcc(pa))
         return EC::STORE_ACC_FAULT;
 
-    if (misal)
-      {
-        bool ok = (amo or isSc) ? false : pma.isMisalignedOk();
-        if (amo)
-          {
-            if (auto mag = pma.misalAtomicGranule(); mag)
-              {
-                auto mask = ~uint64_t(mag - 1);
-                ok = (pa & mask) == ((pa + stSize - 1) & mask);
-              }
-          }
-        if (not ok)
-          return pma.misalOnMisal()? EC::STORE_ADDR_MISAL : EC::STORE_ACC_FAULT;
-      }
+    // In-sequence mode: the misalignment verdict of an atomic is not a property of one part:
+    // it is made after both parts are translated (see checkMisal and deferMisal).
+    if (not deferMisal)
+      if (auto cause = checkMisal(pa, pma); cause != EC::NONE)
+        return cause;
 
     // In case memory size is less that what the PMA/PMP declares as accessible.
     if (pa > memory_.size() - size)
@@ -14975,6 +15015,16 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       if (inSeqnMisaligned_)
         if (auto cause = checkPa(va2, addr2, ldStPma2_, false); cause != EC::NONE)
           return cause;
+
+      if (deferMisal)
+        {
+          ldStFaultAddr_ = va1;
+          if (auto cause = checkMisal(addr1, ldStPma1_); cause != EC::NONE)
+            return cause;
+          ldStFaultAddr_ = va2;
+          if (auto cause = checkMisal(addr2, ldStPma2_); cause != EC::NONE)
+            return cause;
+        }
 
       if (not inSeqnMisaligned_)
         {
