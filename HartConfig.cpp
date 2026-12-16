@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -1223,7 +1224,7 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
     {
       if (not getJsonUnsigned(tag, vconf.at(tag), bytesPerVec))
         errors++;
-      else if (bytesPerVec == 0 or bytesPerVec > 4096)
+      else if (bytesPerVec == 0 or bytesPerVec > 8192)
         {
           cerr << "Error: Invalid config file bytes_per_vec number: "
                << bytesPerVec << '\n';
@@ -1751,12 +1752,14 @@ applyMatrixConfig(Hart<URV>& hart, const nlohmann::json& config)
         errors++;
       else
         {
-          // TE must be a power of 2, at least 4, and at most VLEN/4.
+          // TE must be a power of 2, at least 4, and at most VLEN/4 and at most 8192
+          // (the tm field of MTYPE is 14 bits wide).
           unsigned vlen = hart.vecRegs().bytesPerRegister() * 8;
-          if (te < 4 or not std::has_single_bit(te) or te > vlen / 4)
+          unsigned maxTe = std::min(vlen / 4, 8192u);
+          if (te < 4 or not std::has_single_bit(te) or te > maxTe)
             {
               cerr << "Error: Config file matrix.tile_elements (" << te << ") must be a "
-                   << "power of 2 between 4 and VLEN/4 (" << vlen / 4 << ")\n";
+                   << "power of 2 between 4 and min(VLEN/4, 8192) (" << maxTe << ")\n";
               errors++;
             }
           else

@@ -1265,11 +1265,13 @@ Hart<URV>::resetVector()
   updateCachedMtype();
 
   // Allocate the matrix tile state if not already configured. Default TE to its
-  // maximum allowed value: VLEN/4.
+  // maximum allowed value: VLEN/4, but at most 8192 because the tm field of MTYPE
+  // is 14 bits wide.
   if (isRvzvtbase() and zvtState_.te() == 0)
     {
       unsigned vlen = vecRegs_.bytesPerRegister() * 8;
-      zvtState_.config(std::max(vlen / 4, 4u));
+      unsigned te = std::min(vlen / 4, 8192u);
+      zvtState_.config(std::max(te, 4u));
     }
 
   // If vector present, set VS to initial in MSTATUS if linux/newlib emulation. This
@@ -13930,7 +13932,7 @@ Hart<URV>::checkCsrAccess(const DecodedInst* di, CsrNumber csr, bool isWrite)
 
   if (not isVecLegal())
     if (csr == CN::VSTART or csr == CN::VXSAT or csr == CN::VXRM or csr == CN::VCSR
-	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB)
+	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB or csr == CN::MTYPE)
       {
         illegalInst(di);
         return false;
@@ -14262,7 +14264,7 @@ Hart<URV>::isCsrWriteable(CsrNumber csr, PrivilegeMode privMode, bool virtMode) 
   if (not isVecLegal())
     if (csr == CsrNumber::VSTART or csr == CsrNumber::VXSAT or csr == CsrNumber::VXRM or
 	csr == CsrNumber::VCSR or csr == CsrNumber::VL or csr == CsrNumber::VTYPE or
-	csr == CsrNumber::VLENB)
+	csr == CsrNumber::VLENB or csr == CsrNumber::MTYPE)
       return false;
 
   if ((csr == CsrNumber::STIMECMP or csr == CsrNumber::STIMECMPH) and virtMode)

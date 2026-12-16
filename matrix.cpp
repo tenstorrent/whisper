@@ -1145,13 +1145,6 @@ Hart<URV>::execVtmms_tvv(const DecodedInst* di)
   execVtmmInt(di, true);   // A (vs2) is int8.
 }
 
-namespace WdRiscv
-{
-  extern
-  uint16_t ofp8ToBfloat16(uint8_t x, bool e4m3);
-}
-
-
 /// Clear the inexact and underflow simulator FP flags: Matrix floating point operations
 /// only update the invalid and overflow flags.
 static void
@@ -1187,6 +1180,7 @@ Hart<URV>::vtfmmBna(unsigned tile, unsigned vs2, unsigned vs1, bool ofp8, bool a
   // RVBNA uses a static dot product dimension n: we use n = KMAX and substitute zero
   // for the products of rows tk to KMAX-1.
   std::vector<uint16_t> aa(kmax), bb(kmax);
+  std::vector<uint8_t> aa8(kmax), bb8(kmax);
 
   for (unsigned i = 0; i < tm; ++i)
     for (unsigned j = 0; j < tn; ++j)
@@ -1194,15 +1188,13 @@ Hart<URV>::vtfmmBna(unsigned tile, unsigned vs2, unsigned vs1, bool ofp8, bool a
         for (unsigned k = 0; k < kmax; ++k)
           {
             uint16_t a = 0, b = 0;
+            uint8_t a8 = 0, b8 = 0;
             if (k < tk)
               {
                 if (ofp8)
                   {
-                    uint8_t a8 = 0, b8 = 0;
                     vecRegs_.read(vs2 + k*rowStride, i, group, a8);
                     vecRegs_.read(vs1 + k*rowStride, j, group, b8);
-                    a = ofp8ToBfloat16(a8, aE4m3);
-                    b = ofp8ToBfloat16(b8, bE4m3);
                   }
                 else
                   {
@@ -1212,10 +1204,16 @@ Hart<URV>::vtfmmBna(unsigned tile, unsigned vs2, unsigned vs1, bool ofp8, bool a
               }
             aa.at(k) = a;
             bb.at(k) = b;
+            aa8.at(k) = a8;
+            bb8.at(k) = b8;
           }
 
         bool inv = false, ovf = false;
-        uint32_t udp = bulkNormalizeDotProd<FT, FT, float>(aa, bb, inv, ovf);
+        uint32_t udp = 0;
+        if (ofp8)
+          udp = bulkNormalizeDotProdOfp8(aa8, bb8, aE4m3, bE4m3, inv, ovf);
+        else
+          udp = bulkNormalizeDotProd<FT, FT, float>(aa, bb, inv, ovf);
         if (inv)
           raiseSimulatorFpFlags(FpFlags::Invalid);
         if (ovf)

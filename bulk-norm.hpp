@@ -41,31 +41,30 @@
 // f is the output exponent width and
 // q is the size of the output significand (the size of the output mantissa is q-1)
 
-// LT: left input floating point type
-// RT: right input floating point type
-// OT: output floating point type
-//
-// The input operands A and B are passed as unsigned integers that contain the
-// bits of floating point numbers.
-//
-// The result is an unsigned integer that contains the bits of a floating point
-// number.
-//
-// Example: to do a dot product of float and float16 generating a float, we would have:
-//   LT: uint32_t
-//   RT: uint16_t
-//   OT: uint32_t
-template<typename LT, typename RT, typename OT>
-inline auto
-bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
-                     const std::vector<WdRiscv::getSameWidthUintType_t<RT>>& B,
-                     bool& invFpFlag, bool& ovFpFlag) -> WdRiscv::getSameWidthUintType_t<OT>
+// Format of one input operand: m is the mantissa bit-count, e the exponent bit-count
+// and noInf is true for formats with no infinity encoding (OCP E4M3), where the
+// all-ones exponent is used for finite values and only the all-ones pattern is NaN.
+struct RvbnaFormat
+{
+  uint32_t m;
+  uint32_t e;
+  bool noInf;
+};
+
+// OCP FP8 formats: E4M3 (bias 7, no infinity) and E5M2 (bias 15, IEEE-like specials).
+inline constexpr RvbnaFormat rvbnaE4m3{.m = 3, .e = 4, .noInf = true};
+inline constexpr RvbnaFormat rvbnaE5m2{.m = 2, .e = 5, .noInf = false};
+
+// Format-independent core of RVBNA. A and B hold the bits of the input operands
+// (LSB-aligned, sign at bit e+m); fmtL and fmtR describe them; q and f are the
+// significand and exponent widths of the output. Returns the output bits.
+template<typename AU, typename BU>
+inline uint64_t
+bulkNormalizeDotProdCore(const std::vector<AU>& A, const std::vector<BU>& B,
+                         const RvbnaFormat& fmtL, const RvbnaFormat& fmtR,
+                         uint32_t q, uint32_t f, bool& invFpFlag, bool& ovFpFlag)
 {
   assert(A.size() == B.size());
-  assert(sizeof(LT) <= 4);              // Cannot handle double operands
-  assert(sizeof(RT) <= 4);              // Cannot handle double operands
-  assert(sizeof(OT) >= 2*sizeof(LT));   // Output format at least twice the width as input.
-  assert(sizeof(OT) >= 2*sizeof(RT));   // Output format at least twice the width as input.
 
   invFpFlag = ovFpFlag = false;  // Invalid and overflow FP flags.
 
@@ -77,15 +76,15 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
   uint32_t maxExp = 0;
 
   // Left operand parameters
-  uint32_t m_l = std::numeric_limits<LT>::digits - 1;   // Mantissa bit-count
-  uint32_t e_l = (sizeof(LT)*8) - m_l - 1;              // Exp bit-count
+  uint32_t m_l = fmtL.m;                                // Mantissa bit-count
+  uint32_t e_l = fmtL.e;                                // Exp bit-count
   uint32_t p_l = m_l + 1;                               // Significand bit-count
   uint32_t maskExpLHS = (1 << e_l) - 1;                 // bitmask of exponent
   uint32_t maskMantLHS = (1 << m_l) - 1;                // bitmask for mantissa
 
   // Right operand parameters
-  uint32_t m_r = std::numeric_limits<RT>::digits - 1;   // Mantissa bit-count
-  uint32_t e_r = (sizeof(RT)*8) - m_r - 1;              // Exp bit-count
+  uint32_t m_r = fmtR.m;                                // Mantissa bit-count
+  uint32_t e_r = fmtR.e;                                // Exp bit-count
   uint32_t p_r = m_r + 1;                               // Significand bit-count
   uint32_t maskExpRHS = (1 << e_r) - 1;                 // Bitmask of exponent
   uint32_t maskMantRHS = (1 << m_r) - 1;                // Bitmask mantissa
@@ -95,9 +94,6 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
   std::vector<uint64_t> prodSigs(n);                    // Product significands
 
   // Output parameters
-  uint32_t q = std::numeric_limits<OT>::digits;         // Significand bit count
-  uint32_t f = (sizeof(OT) * 8) - q;                    // Exp bit-count
-
   // boundary for exponent overflow (output format)
   // this is also the output exponent for infinity and NaN
   uint64_t overflowExp = (1LL << f) - 1;
@@ -134,10 +130,14 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
       bool prod_isZero = A_i_isZero || B_i_isZero;
 
       // detecting corner cases
-      bool A_i_isInf = (A_i_exp == maskExpLHS) && (A_i_mant == 0);
-      bool B_i_isInf = (B_i_exp == maskExpRHS) && (B_i_mant == 0);
-      bool A_i_isNaN = (A_i_exp == maskExpLHS) && (A_i_mant != 0);
-      bool B_i_isNaN = (B_i_exp == maskExpRHS) && (B_i_mant != 0);
+      bool A_i_isMaxExp = A_i_exp == maskExpLHS;
+      bool B_i_isMaxExp = B_i_exp == maskExpRHS;
+      bool A_i_isInf = !fmtL.noInf && A_i_isMaxExp && (A_i_mant == 0);
+      bool B_i_isInf = !fmtR.noInf && B_i_isMaxExp && (B_i_mant == 0);
+      bool A_i_isNaN = fmtL.noInf ? (A_i_isMaxExp && A_i_mant == maskMantLHS)
+                                  : (A_i_isMaxExp && A_i_mant != 0);
+      bool B_i_isNaN = fmtR.noInf ? (B_i_isMaxExp && B_i_mant == maskMantRHS)
+                                  : (B_i_isMaxExp && B_i_mant != 0);
       bool A_i_isSNaN = A_i_isNaN && (A_i_mant & (1 << (m_l - 1))) == 0;
       bool B_i_isSNaN = B_i_isNaN && (B_i_mant & (1 << (m_r - 1))) == 0;
 
@@ -216,7 +216,7 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
   // computing accumulator absolute value and normalizing it
   uint64_t accSign = accumulator < 0;
   uint64_t accAbs = accSign ? -accumulator : accumulator;
-    
+
   // lzc: leading zero count assuming g + q + 1 + o width;
   uint32_t lzc = std::countl_zero(accAbs);  // Leading zero count with width of 64
   lzc -= (sizeof(accAbs)*8) - (g + q + 1 + o); // Required lzc
@@ -259,4 +259,58 @@ bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
   uint64_t discardedBits = (accAbs << lzc) & discardedMask;
   uint64_t forceLSB =  (discardedBits != 0 ? 1 : 0);
   return (accSign << (q + f - 1)) | denormalizedSig | forceLSB;
+}
+
+// LT: left input floating point type
+// RT: right input floating point type
+// OT: output floating point type
+//
+// The input operands A and B are passed as unsigned integers that contain the
+// bits of floating point numbers.
+//
+// The result is an unsigned integer that contains the bits of a floating point
+// number.
+//
+// Example: to do a dot product of float and float16 generating a float, we would have:
+//   LT: uint32_t
+//   RT: uint16_t
+//   OT: uint32_t
+template<typename LT, typename RT, typename OT>
+inline auto
+bulkNormalizeDotProd(const std::vector<WdRiscv::getSameWidthUintType_t<LT>>& A,
+                     const std::vector<WdRiscv::getSameWidthUintType_t<RT>>& B,
+                     bool& invFpFlag, bool& ovFpFlag) -> WdRiscv::getSameWidthUintType_t<OT>
+{
+  assert(sizeof(LT) <= 4);              // Cannot handle double operands
+  assert(sizeof(RT) <= 4);              // Cannot handle double operands
+  assert(sizeof(OT) >= 2*sizeof(LT));   // Output format at least twice the width as input.
+  assert(sizeof(OT) >= 2*sizeof(RT));   // Output format at least twice the width as input.
+
+  // Operand formats: mantissa bit-count from the type's precision, exponent bit-count
+  // from the remaining bits after the sign.
+  uint32_t m_l = std::numeric_limits<LT>::digits - 1;
+  uint32_t m_r = std::numeric_limits<RT>::digits - 1;
+  RvbnaFormat fmtL{.m = m_l, .e = uint32_t(sizeof(LT)*8) - m_l - 1, .noInf = false};
+  RvbnaFormat fmtR{.m = m_r, .e = uint32_t(sizeof(RT)*8) - m_r - 1, .noInf = false};
+
+  uint32_t q = std::numeric_limits<OT>::digits;         // Significand bit count
+  uint32_t f = (sizeof(OT) * 8) - q;                    // Exp bit-count
+
+  return static_cast<WdRiscv::getSameWidthUintType_t<OT>>(
+      bulkNormalizeDotProdCore(A, B, fmtL, fmtR, q, f, invFpFlag, ovFpFlag));
+}
+
+// OCP FP8 operands given by their native 8-bit encodings: E4M3 when aE4m3 (resp. bE4m3)
+// is true, E5M2 otherwise. The output is FP32 (q=24, f=8). The operands are not
+// normalized or widened before RVBNA, as the spec requires for subnormal inputs.
+inline uint32_t
+bulkNormalizeDotProdOfp8(const std::vector<uint8_t>& A, const std::vector<uint8_t>& B,
+                         bool aE4m3, bool bE4m3, bool& invFpFlag, bool& ovFpFlag)
+{
+  constexpr uint32_t q = std::numeric_limits<float>::digits;
+  constexpr uint32_t f = (sizeof(float) * 8) - q;
+  const RvbnaFormat& fmtL = aE4m3 ? rvbnaE4m3 : rvbnaE5m2;
+  const RvbnaFormat& fmtR = bE4m3 ? rvbnaE4m3 : rvbnaE5m2;
+  return static_cast<uint32_t>(
+      bulkNormalizeDotProdCore(A, B, fmtL, fmtR, q, f, invFpFlag, ovFpFlag));
 }
