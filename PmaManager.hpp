@@ -658,8 +658,9 @@ namespace WdRiscv
     /// an unmapped attribute if the given address is out of memory range.
     Pma getPma(uint64_t addr) const
     {
-      // PMA_address_match: a physical address at or above 2^PA_WIDTH never matches an entry.
-      if (beyondPhysAddrWidth(addr))
+      // Babylon PMA_address_match: a physical address at or above 2^PA_WIDTH never matches
+      // an entry.
+      if (bbl_ and beyondPhysAddrWidth(addr))
         return addr >= memSize_ ? noAccessPma_ : defaultPma_;
 
       // Fast path: a recently matched region usually covers this access.
@@ -710,8 +711,9 @@ namespace WdRiscv
     Pma accessPma(uint64_t addr) const
     {
 #ifndef FAST_SLOPPY
-      // PMA_address_match: a physical address at or above 2^PA_WIDTH never matches an entry.
-      if (beyondPhysAddrWidth(addr))
+      // Babylon PMA_address_match: a physical address at or above 2^PA_WIDTH never matches
+      // an entry.
+      if (bbl_ and beyondPhysAddrWidth(addr))
         return addr >= memSize_ ? noAccessPma_ : defaultPma_;
 
       // Fast path: a recently matched region usually covers this access. When
