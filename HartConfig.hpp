@@ -181,6 +181,12 @@ namespace WdRiscv
     /// given CSR.
     bool hasCsrConfig(std::string_view csrName) const;
 
+    /// Return the value of the "csr_config_masks_override_default" tag (false if the tag is
+    /// absent). When true, the CSR masks defined in the configuration file override the
+    /// default masks derived from the ISA string (CsRegs::setDefaultMasks and the
+    /// extension-enable functions). When false, the default masks override them.
+    bool csrConfigMasksOverrideDefault() const;
+
   protected:
 
     /// Helper to configHarts.

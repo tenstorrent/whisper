@@ -528,7 +528,7 @@ Hart<URV>::getImplementedCsrs(std::vector<CsrNumber>& vec) const
 
 template <typename URV>
 bool
-Hart<URV>::checkPmpCsrs() const
+Hart<URV>::checkPmpCsrs()
 {
   using std::cerr;
 
@@ -565,8 +565,10 @@ Hart<URV>::checkPmpCsrs() const
               // Odd numbered PMPCFG CSRs do not exist in RV64.
               if (csRegs_.isImplemented(num))
                 {
-                  cerr << "Error: Odd numbered PMPCFG" << ix << " CSR should not be implemented in RV64.\n";
-                  return false;
+                  cerr << "Warning: Odd numbered PMPCFG" << ix << " CSR does not exist in RV64 -- ignored.\n";
+                  auto csr = csRegs_.findCsr(num);
+                  if (csr)
+                    csr->setImplemented(false);
                 }
               continue;
             }
@@ -5753,6 +5755,34 @@ Hart<URV>::defineCsr(std::string name, CsrNumber num, bool implemented, URV rese
 
 template <typename URV>
 bool
+Hart<URV>::checkIsaConfig()
+{
+  // Za64rs: reservation sets are at most 64 bytes.
+  if (isa_.isEnabled(RvExtension::Za64rs) and lrResSize_ > 64)
+    {
+      std::cerr << "Error: Config file reservation_bytes (" << lrResSize_
+                << ") must not be larger than 64 with extension Za64rs\n";
+      return false;
+    }
+
+  // The hypervisor extension requires Sv32 on RV32 and at least Sv39 on RV64.
+  if (isa_.isEnabled(RvExtension::H))
+    {
+      auto mode = rv64_ ? VirtMem::Mode::Sv39 : VirtMem::Mode::Sv32;
+      if (not virtMem_.isModeSupported(mode))
+        {
+          std::cerr << "Error: Extension H requires address translation mode "
+                    << (rv64_ ? "sv39" : "sv32") << '\n';
+          return false;
+        }
+    }
+
+  return true;
+}
+
+
+template <typename URV>
+bool
 Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
 {
   if (not isa_.configIsa(isa))
@@ -5791,54 +5821,54 @@ Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
         return false;
     }
 
-  // Za64rs: reservation sets are at most 64 bytes.
-  if (isa_.isEnabled(RvExtension::Za64rs) and lrResSize_ > 64)
-    {
-      std::cerr << "Error: Config file reservation_bytes (" << lrResSize_
-                << ") must not be larger than 64 with extension Za64rs\n";
-      return false;
-    }
-
-  // The hypervisor extension requires Sv32 on RV32 and at least Sv39 on RV64.
-  if (isa_.isEnabled(RvExtension::H))
-    {
-      auto mode = rv64_ ? VirtMem::Mode::Sv39 : VirtMem::Mode::Sv32;
-      if (not virtMem_.isModeSupported(mode))
-        {
-          std::cerr << "Error: Extension H requires address translation mode "
-                    << (rv64_ ? "sv39" : "sv32") << '\n';
-          return false;
-        }
-    }
+  // These checks depend on the config file. With csr_config_masks_override_default, this
+  // runs before the config file is applied, so they are done by HartConfig::configHarts.
+  if (not csrMasksOverride_ and not checkIsaConfig())
+    return false;
 
   // Change the default values of the poke (implemened bits) and write masks of the CSRs
   // based on the extensions in the isa string. This runs after the CSR configurations of the
   // user config file (e.g. whisper.json) are applied, and overrides them for these bits.
   csRegs_.setDefaultMasks(isa_);
 
+  // The Bare-only clearing of MSTATUS.SUM/MXR/TVM needs the configured address translation
+  // modes. If the config masks override the default masks, this is done by
+  // HartConfig::applyConfig (after the config is applied) so that the user masks can win.
+  if (not csrMasksOverride_)
+    clearBareOnlyMstatusBits([](CsrNumber, bool) { return false; });
+
+  return true;
+}  
+
+
+template <typename URV>
+void
+Hart<URV>::clearBareOnlyMstatusBits(const std::function<bool(CsrNumber, bool)>& userDefined)
+{
   // MSTATUS.SUM, MXR and TVM are read-only zero if SATP.MODE is read-only zero (only
   // Bare supported).
   using SM = SvMode;
   bool bareOnly = true;
   for (auto mode : { SM::Sv32, SM::Sv39, SM::Sv48, SM::Sv57, SM::Sv64 })
     bareOnly = bareOnly and not virtMem_.isModeSupported(mode);
-  if (bareOnly)
-    {
-      MstatusFields<URV> roz{0};
-      roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
-      for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
-        {
-          auto csr = csRegs_.findCsr(csrn);
-          if (csr)
-            {
-              csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
-              csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
-            }
-        }
-    }
+  if (not bareOnly)
+    return;
 
-  return true;
-}  
+  MstatusFields<URV> roz{0};
+  roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
+  for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
+    {
+      auto csr = csRegs_.findCsr(csrn);
+      if (not csr)
+        continue;
+
+      // A mask defined in the user configuration file takes precedence.
+      if (not userDefined(csrn, false /*poke*/))
+        csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
+      if (not userDefined(csrn, true /*poke*/))
+        csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
+    }
+}
 
 
 template <typename URV>
