@@ -28,6 +28,7 @@ To add a test, create a subdirectory with a Makefile providing `check` and
 |------|--------|
 | `aia-vs-no-imsic` | That VS-mode and VU-mode accesses to `sireg*`, `stopei`, `vsireg` and `vstopei` raise the virtual-instruction exception the AIA specification gives, and HS-mode accesses to `vsireg*` and `vstopei` the illegal-instruction exception, with and without an IMSIC and Smstateen, in RV64 and RV32; and that HS-mode `sireg` reaches the supervisor-level `iprio` array. |
 | `amo-misal-priority` | That a misaligned AMO within a misaligned atomicity granule completes, and that a misaligned AMO or SC to an unmapped page takes the page fault and not an access fault, with the default `misaligned_has_priority`. |
+| `clear-tinst-on-amo` | That `clear_tinst_on_amo` makes a faulting AMO (amoadd, amoswap, amocas) write zero to MTINST while LR/SC keep the transformed instruction, and that without the tag all five write the transformed instruction. |
 | `hfence-vvma-vmid` | That `hfence.vvma` with rs1 and rs2 both not x0 applies only to the VMID in hgatp: it leaves a cached VS-stage translation of another VMID alone (as does the rs2 = x0 form), and drops it when run under the same VMID (RVTOOLS-5374). |
 | `imsic-claim-race` | A host program racing IMSIC MSI writes against claims, on the IMSIC model directly. `make tsan` builds it with ThreadSanitizer. |
 | `imsic-csr-race` | That `mtopei`/`mireg` CSR accesses are atomic with respect to MSIs from another hart. |

@@ -852,6 +852,12 @@ Default is false.
 When true, causes the ebreak instruction exception to clear the mtval CSR.
 Default is false.
 
+### clear_tinst_on_amo
+When true, clear the MTINST/HTINST CSR when an AMO (Zaamo, Zacas including amocas.[wdq],
+Zabha) instruction encounters an exception. Implicit-access guest-page faults still
+report the pseudoinstruction. Load-acquire/store-release (Zalasr) instructions always
+clear it. Default is false.
+
 ### clear_tinst_on_cbo_flush
 When true, clear the MTINST/STINST CSR when a cbo.flush entouters an exception.
 

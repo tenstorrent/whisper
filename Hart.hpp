@@ -2540,6 +2540,11 @@ namespace WdRiscv
     void enableClearTinstOnLrSc(bool flag)
     { clearTinstOnLrSc_ = flag; }
 
+    /// Clear MTINST/HTINST on a trap of an amo (Zaamo, Zacas including amocas, Zabha)
+    /// instruction if flag is true. Zalasr instructions always clear it.
+    void enableClearTinstOnAmo(bool flag)
+    { clearTinstOnAmo_ = flag; }
+
     /// Enable the functionality of the PMAMASK CSRs. Default is true. When disabled the
     /// CSRs can still be read/written but their values will have no effect on the PMA
     /// regions.
@@ -7814,6 +7819,7 @@ namespace WdRiscv
     bool clearTinstOnCboInval_ = false;
     bool clearTinstOnCboFlush_ = false;
     bool clearTinstOnLrSc_ = false;
+    bool clearTinstOnAmo_ = false;
     bool alignCboAddr_ = false;
 
     bool inSeqnMisaligned_ = false;     // Set if fully evaluate split misaligned accesses in-sequence.
