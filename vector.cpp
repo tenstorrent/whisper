@@ -4660,7 +4660,14 @@ Hart<URV>::execVmulh_vv(const DecodedInst* di)
     case EW::Byte:  vmulh_vv<int8_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Half:  vmulh_vv<int16_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Word:  vmulh_vv<int32_t>(vd, vs1, vs2, group, start, elems, masked); break;
-    case EW::Word2: vmulh_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulh_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -4716,7 +4723,14 @@ Hart<URV>::execVmulh_vx(const DecodedInst* di)
     case EW::Byte:  vmulh_vx<int8_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Half:  vmulh_vx<int16_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Word:  vmulh_vx<int32_t>(vd, vs1, rs2, group, start, elems, masked); break;
-    case EW::Word2: vmulh_vx<int64_t>(vd, vs1, rs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulh_vx<int64_t>(vd, vs1, rs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -4746,7 +4760,14 @@ Hart<URV>::execVmulhu_vv(const DecodedInst* di)
     case EW::Byte:  vmulh_vv<uint8_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Half:  vmulh_vv<uint16_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Word:  vmulh_vv<uint32_t>(vd, vs1, vs2, group, start, elems, masked); break;
-    case EW::Word2: vmulh_vv<uint64_t>(vd, vs1, vs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulh_vv<uint64_t>(vd, vs1, vs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -4802,7 +4823,14 @@ Hart<URV>::execVmulhu_vx(const DecodedInst* di)
     case EW::Byte:  vmulhu_vx<uint8_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Half:  vmulhu_vx<uint16_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Word:  vmulhu_vx<uint32_t>(vd, vs1, rs2, group, start, elems, masked); break;
-    case EW::Word2: vmulhu_vx<uint64_t>(vd, vs1, rs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulhu_vx<uint64_t>(vd, vs1, rs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -4861,7 +4889,14 @@ Hart<URV>::execVmulhsu_vv(const DecodedInst* di)
     case EW::Byte:  vmulhsu_vv<int8_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Half:  vmulhsu_vv<int16_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Word:  vmulhsu_vv<int32_t>(vd, vs1, vs2, group, start, elems, masked); break;
-    case EW::Word2: vmulhsu_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulhsu_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -4919,7 +4954,14 @@ Hart<URV>::execVmulhsu_vx(const DecodedInst* di)
     case EW::Byte:  vmulhsu_vx<int8_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Half:  vmulhsu_vx<int16_t>(vd, vs1, rs2, group, start, elems, masked); break;
     case EW::Word:  vmulhsu_vx<int32_t>(vd, vs1, rs2, group, start, elems, masked); break;
-    case EW::Word2: vmulhsu_vx<int64_t>(vd, vs1, rs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include the high-half multiplies at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vmulhsu_vx<int64_t>(vd, vs1, rs2, group, start, elems, masked);
+      break;
     default:        postVecFail(di); return;
     }
   postVecSuccess(di);
