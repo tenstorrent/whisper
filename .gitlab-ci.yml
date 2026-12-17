@@ -115,8 +115,9 @@ tests-job:
   dependencies:
     - "build-job"
   script:
-    # Use the riscv64-unknown-elf gcc from /usr/local/bin in our docker image.
-    - make -C tests check WHISPER=$PWD/build-Linux/whisper TOOLCHAIN=riscv64-unknown-elf-
+    # The riscv64-unknown-elf gcc in our docker image does not support Zacas. Use the
+    # newlib toolchain on /tools_risc instead.
+    - make -C tests check WHISPER=$PWD/build-Linux/whisper TOOLCHAIN=/tools_risc/opensrc/riscv-toolchain-3-13-26/newlib/bin/riscv64-unknown-elf-
   timeout: 10 minutes
 
 linux-boot-job:
