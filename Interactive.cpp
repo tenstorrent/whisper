@@ -1115,6 +1115,12 @@ Interactive<URV>::pokeCommand(Hart<URV>& hart, const std::string& line,
 	    return false;
 	  hart.enableClearTinstOnLrSc(val);
 	}
+      else if (addrStr == "cleartinstamo")
+	{
+	  if (not parseCmdLineNumber("value1", tokens.at(3), val))
+	    return false;
+	  hart.enableClearTinstOnAmo(val);
+	}
       else if (addrStr == "enablepmamasks")
 	{
 	  if (not parseCmdLineNumber("value1", tokens.at(3), val))

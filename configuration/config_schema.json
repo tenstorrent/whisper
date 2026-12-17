@@ -302,6 +302,10 @@
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "When true, writing a disabled trigger type to TDATA1 clears the register."
         },
+        "clear_tinst_on_amo": {
+            "$ref": "#/definitions/bool_or_bool_string",
+            "description": "When true, MTINST/HTINST are cleared on a trap of an AMO (Zaamo, Zacas including amocas, Zabha) instruction. Implicit-access guest-page faults still report the pseudoinstruction."
+        },
         "clear_tinst_on_cbo_flush": {
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "When true, MTINST/HTINST are cleared on a cbo.flush trap."

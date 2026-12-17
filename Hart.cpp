@@ -3898,6 +3898,13 @@ Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeC
   if (clearTinstOnLrSc_ and (di->isLr() or di->isSc()))
     return 0;
 
+  // Hardware that cannot report the aq/rl bits writes zero for every explicit-access trap
+  // of an AMO (Zaamo, Zacas incl. amocas, Zabha). Implicit-access guest-page faults were
+  // handled above: they must use the pseudoinstruction. Zalasr (load-acquire/store-release)
+  // has no transformation and was already cleared above.
+  if (clearTinstOnAmo_ and di->isAmo())
+    return 0;
+
   // Otherwise we write a transformed instruction.
   uint32_t uncompressed = 0;
   if (not di->isCompressed())
