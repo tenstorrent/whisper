@@ -728,8 +728,17 @@ Isa::applyIsaString(std::string_view isaStr)
 	for (RVE subExt : { RVE::Zvkned, RVE::Zvknhb, RVE::Zvkb } )
 	  enable(subExt, true);
 
-      // Zve32f includes Zve32x.
-      if (ext == RVE::Zve32f)
+      // Zve64d includes Zve64f, Zve64f includes Zve64x and Zve32f, Zve64x and Zve32f include Zve32x.
+      if (ext == RVE::Zve64d)
+	enable(RVE::Zve64f, true);
+
+      if (ext == RVE::Zve64d or ext == RVE::Zve64f)
+	{
+	  enable(RVE::Zve64x, true);
+	  enable(RVE::Zve32f, true);
+	}
+
+      if (ext == RVE::Zve64d or ext == RVE::Zve64f or ext == RVE::Zve64x or ext == RVE::Zve32f)
 	enable(RVE::Zve32x, true);
 
       // The computational Zvt extensions need Zvtbase (zvt.adoc L72), and Zvtbase requires Zve32x
