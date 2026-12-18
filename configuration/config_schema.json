@@ -694,7 +694,7 @@
         },
         "mark_dirty_gstage_for_vs_nonleaf_pte": {
             "$ref": "#/definitions/bool_or_bool_string",
-            "description": "Speculatively set the dirty bit in G-stage PTEs on implicit accesses for VS-stage page table walks."
+            "description": "Speculatively set the dirty bit in G-stage PTEs on implicit accesses for VS-stage page table walks. Only done when the G-stage PTE has write permission and hardware A/D updating is enabled (menvcfg.ADUE=1)."
         },
         "max_mmode_perf_event": {
             "$ref": "#/definitions/int_or_hex_string",

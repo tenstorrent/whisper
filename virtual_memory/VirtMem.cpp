@@ -1037,14 +1037,22 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
 
       bool failCheck = not pte.accessed() or (write and not pte.dirty());
 
+      // The G-stage PTE of a VS-stage page-table page may get D set speculatively by an
+      // implicit access (dirtyGForVsNonleaf_) only if it provides write permission
+      // (privileged spec, Addressing and Memory Protection: "If the G-stage PTE provides
+      // write permission, an update to the D bit ... that results from an implicit access
+      // to a VS-stage PTE may be inexact"), and never when hardware A/D updates are off:
+      // menvcfg.ADUE=0 means Svade for G-stage translation (faultOnFirstAccess2_).
+      bool specDirty = dirtyGForVsNonleaf_ and isPteAddr and pte.write() and not faultOnFirstAccess2_;
+
       // 7.
-      if (accessDirtyCheck_ and (failCheck or (dirtyGForVsNonleaf_ and not pte.dirty() and isPteAddr)))
+      if (accessDirtyCheck_ and (failCheck or (specDirty and not pte.dirty())))
 	{
 	  // We have a choice:
 	  // Svnapot: the access may be served by a translation cached from another PTE of
 	  // the NAPOT range that has A/D set (see the single-stage walk).
 	  if (napotAdFromAlias_ and pte.hasNapot() and
-	      napotAliasHasAd<PTE>(pteAddr, pte, write or (dirtyGForVsNonleaf_ and isPteAddr)))
+	      napotAliasHasAd<PTE>(pteAddr, pte, write or specDirty))
 	    break;
 
 	  // A. Page fault
@@ -1074,7 +1082,7 @@ VirtMem::stage2PageTableWalk(uint64_t address, bool read, bool write, bool exec,
 
             aUpdated = not pte.bits_.accessed_;
 	    pte.bits_.accessed_ = orig.bits_.accessed_ = 1;
-	    if (write or (dirtyGForVsNonleaf_ and isPteAddr))
+	    if (write or specDirty)
               {
                 dUpdated = not pte.bits_.dirty_;
                 pte.bits_.dirty_ = orig.bits_.dirty_ = 1;
