@@ -405,6 +405,25 @@ namespace WdRiscv
     /// for linux/newlib emulation).
     bool configIsa(std::string_view string, bool updateMisa);
 
+    /// Check the ISA string against the config file: Za64rs requires a reservation size of
+    /// at most 64 bytes and H requires Sv39 (RV64) or Sv32 (RV32). Return true if the checks
+    /// pass. Called by configIsa, or, if the config masks override the default masks, by
+    /// HartConfig::configHarts after the config file is applied.
+    bool checkIsaConfig();
+
+    /// If flag is true, the CSR masks of the configuration file override the default masks
+    /// (configIsa is then called before the CSR configuration is applied and the Bare-only
+    /// MSTATUS clearing is done by clearBareOnlyMstatusBits). Default is false.
+    void setCsrConfigMasksOverrideDefault(bool flag)
+    { csrMasksOverride_ = flag; }
+
+    /// If only Bare address translation is supported (call after the configured
+    /// translation modes are applied), make MSTATUS/SSTATUS SUM, MXR and TVM read-only
+    /// zero by clearing them from the write and poke masks. The predicate takes a CSR
+    /// number and a flag (true for the poke mask, false for the write mask) and returns
+    /// true if the user configuration file defines that mask: it is then left alone.
+    void clearBareOnlyMstatusBits(const std::function<bool(CsrNumber, bool)>& userDefined);
+
     /// Enable/disable matching all addresses in a load/store access
     /// for debug triggering.
     void configAllDataAddrTrigger(bool flag)
@@ -455,6 +474,23 @@ namespace WdRiscv
     /// access that matched the trigger.
     void configAddrTrigsReportEa(bool flag)
     { addrTrigsReportEa_ = flag; }
+
+    /// Set the size (2 or 4) an instruction address trigger takes an instruction to have
+    /// when its first halfword cannot be read (fault before the fetch). Return false,
+    /// changing nothing, for any other size.
+    bool configTriggerUnreadableInstSize(unsigned size)
+    {
+      if (size != 2 and size != 4)
+        return false;
+      unreadableInstTrigSize_ = size;
+      return true;
+    }
+
+    /// Restrict the match values (match field of mcontrol/mcontrol6) the triggers
+    /// support; a write of any other value stores 0 (equal). Return false, changing
+    /// nothing, if a value is reserved or 0 is missing.
+    bool configTriggerSupportedMatches(const std::vector<unsigned>& matches)
+    { return csRegs_.triggers_.configSupportedMatches(matches); }
 
     /// Configure machine mode performance counters returning true on
     /// success and false on failure. N consecutive counters starting
@@ -1468,6 +1504,16 @@ namespace WdRiscv
 
     /// Similar to above but does not expose physical address.
     bool readInst(uint64_t vaddr, uint32_t& instr);
+
+    /// Read the first halfword of the instruction at the given virtual address, setting
+    /// paddr to its physical address. Return false if it does not translate, is not
+    /// executable, or is out of bounds. Translation does not update A/D bits.
+    bool readInstLow(uint64_t vaddr, uint64_t& paddr, uint16_t& low);
+
+    /// Size in bytes of the instruction at the given virtual address, for comparing
+    /// instruction address triggers before the fetch: from its first halfword, or
+    /// unreadableInstTrigSize_ when that cannot be read.
+    unsigned instSizeForTrigger(uint64_t vaddr);
 
     /// Set instruction count limit: When running with tracing the run and the runUntil
     /// methods will stop if the retired instruction count (true count and not value of
@@ -2521,6 +2567,11 @@ namespace WdRiscv
     void enableClearTinstOnLrSc(bool flag)
     { clearTinstOnLrSc_ = flag; }
 
+    /// Clear MTINST/HTINST on a trap of an amo (Zaamo, Zacas including amocas, Zabha)
+    /// instruction if flag is true. Zalasr instructions always clear it.
+    void enableClearTinstOnAmo(bool flag)
+    { clearTinstOnAmo_ = flag; }
+
     /// Enable the functionality of the PMAMASK CSRs. Default is true. When disabled the
     /// CSRs can still be read/written but their values will have no effect on the PMA
     /// regions.
@@ -3203,7 +3254,7 @@ namespace WdRiscv
 
     /// Configure the matrix (Zvt) unit: Set the tile dimension TE (tile elements).
     /// The tile state occupies 16*TE*TE bytes. Caller must check that TE is a power
-    /// of 2, at least 4, and at most VLEN/4.
+    /// of 2, at least 4, and at most min(VLEN/4, 8192).
     void configMatrix(unsigned te)
     { zvtState_.config(te); }
 
@@ -3565,20 +3616,38 @@ namespace WdRiscv
 
       if (pbmt == VirtMem::Pbmt::Nc)
         {
-          if (not pmaManager().amoInNc())
+          if (bbl_)
+            {
+              // PMA supported atomic and reservability types are ignored under PBMT
+              // (attribute.adoc L55); only the configuration decides.
+              pma.disable(Pma::Attrib::Amo);
+              pma.disable(Pma::Attrib::Rsrv);
+              if (pmaManager().amoInNc())
+                pma.enable(Pma::Attrib::Amo);
+              if (pmaManager().rsrvInNc())
+                pma.enable(Pma::Attrib::Rsrv);
+            }
+          else if (not pmaManager().amoInNc())
             pma.disable(Pma::Attrib::Amo);
-          if (bbl_ and not pmaManager().rsrvInNc())
-            pma.disable(Pma::Attrib::Rsrv);
           pma.enable(Pma::Attrib::Idempotent);
           pma.disable(Pma::Attrib::Io);
           pma.enable(Pma::Attrib::MisalOk);
         }
       else
         {
-          if (not pmaManager().amoInIo())
+          if (bbl_)
+            {
+              // PMA supported atomic and reservability types are ignored under PBMT
+              // (attribute.adoc L55); only the configuration decides.
+              pma.disable(Pma::Attrib::Amo);
+              pma.disable(Pma::Attrib::Rsrv);
+              if (pmaManager().amoInIo())
+                pma.enable(Pma::Attrib::Amo);
+              if (pmaManager().rsrvInIo())
+                pma.enable(Pma::Attrib::Rsrv);
+            }
+          else if (not pmaManager().amoInIo())
             pma.disable(Pma::Attrib::Amo);
-          if (bbl_ and not pmaManager().rsrvInIo())
-            pma.disable(Pma::Attrib::Rsrv);
           pma.disable(Pma::Attrib::Idempotent);
           pma.enable(Pma::Attrib::Io);
           pma.disable(Pma::Attrib::MisalOk);
@@ -3620,8 +3689,9 @@ namespace WdRiscv
     void setCoherentIcache(bool flag)
     { coherentIcache_ = flag; }
 
-    /// If flag is true, a page table walk does not set A/D in a NAPOT leaf PTE when
-    /// another PTE of the same NAPOT range already has them (see VirtMem).
+    /// If flag is true, a page table walk does not set A/D in a NAPOT leaf PTE (or fault
+    /// on it, if A/D are not hardware updated) when another PTE of the same NAPOT range
+    /// already has them (see VirtMem).
     void setNapotAdFromAlias(bool flag)
     { virtMem_.setNapotAdFromAlias(flag); }
 
@@ -3716,8 +3786,29 @@ namespace WdRiscv
     }
 
     /// Return true if PMPADDR/PMPCFG CSRs are configured correctly and
-    /// false otherwise.
-    bool checkPmpCsrs() const;
+    /// false otherwise. In RV64, odd numbered PMPCFG CSRs are not valid:
+    /// a warning is printed and such CSRs are marked not implemented.
+    bool checkPmpCsrs();
+
+    /// Return true if this hart is in machine (M) privilege.
+    bool mPriv() const
+    { return privMode_ == PrivilegeMode::Machine; }
+
+    /// Return true if this hart machine is in supervisor (S, same as HS) privilege.
+    bool sPriv() const
+    { return privMode_ == PrivilegeMode::Supervisor and not virtMode_; }
+
+    /// Return true if this hart is in user (U) privilege.
+    bool uPriv() const
+    { return privMode_ == PrivilegeMode::User and not virtMode_; }
+
+    /// Return true if the machine is in virtual supervisor (VS) privilege.
+    bool vsPriv() const
+    { return privMode_ == PrivilegeMode::Supervisor and virtMode_; }
+
+    /// Return true if the machine is in virtual user (VU) privilege.
+    bool vuPriv() const
+    { return privMode_ == PrivilegeMode::User and virtMode_; }
 
     /// Return true if this hart is in machine (M) privilege.
     bool mPriv() const
@@ -7262,7 +7353,7 @@ namespace WdRiscv
     /// RVBNA (with n = KMAX) and the result is added to the FP32 accumulator rounding
     /// to odd. FT is the format (BFloat16 or Float16) of the multiplicands given to
     /// RVBNA. If ofp8 is true, the 8-bit multiplicands are OCP FP8 (E4M3 if aE4m3/bE4m3
-    /// is true and E5M2 otherwise) and are converted to BFloat16 before RVBNA.
+    /// is true and E5M2 otherwise) and are passed to RVBNA in their native encoding.
     template <typename FT>
     void vtfmmBna(unsigned tile, unsigned vs2, unsigned vs1, bool ofp8, bool aE4m3,
                   bool bE4m3);
@@ -7775,6 +7866,7 @@ namespace WdRiscv
     bool clearTinstOnCboInval_ = false;
     bool clearTinstOnCboFlush_ = false;
     bool clearTinstOnLrSc_ = false;
+    bool clearTinstOnAmo_ = false;
     bool alignCboAddr_ = false;
 
     bool inSeqnMisaligned_ = false;     // Set if fully evaluate split misaligned accesses in-sequence.
@@ -7871,6 +7963,7 @@ namespace WdRiscv
 
     VirtMem virtMem_;
     Isa isa_;
+    bool csrMasksOverride_ = false;  // See setCsrConfigMasksOverrideDefault.
     Decoder decoder_;
     Disassembler disas_;
     std::shared_ptr<TT_IMSIC::Imsic> imsic_;
@@ -8009,6 +8102,7 @@ namespace WdRiscv
 
     bool traceCacheOn_ = false;          // Generate a trace of cache line accesses when true.
     bool addrTrigsReportEa_ = false;
+    unsigned unreadableInstTrigSize_ = 4;  // See configTriggerUnreadableInstSize.
     bool bbl_ = false;                   // Temporary: Enable Babylon PMA spec.
 
     bool noPtesInIo_ = false;            // If true fault on translation process

@@ -2,7 +2,6 @@
 #include <cassert>
 #include <charconv>
 #include <iostream>
-#include <boost/algorithm/string.hpp>
 #include "Isa.hpp"
 
 
@@ -637,8 +636,17 @@ Isa::applyIsaString(std::string_view isaStr)
 
   // Split string around '_'.
   std::vector<std::string> tokens;
-  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-  boost::split(tokens, isa, boost::is_any_of("_"));
+  for (size_t pos = 0; ; )
+    {
+      size_t end = isa.find('_', pos);
+      if (end == std::string_view::npos)
+        {
+          tokens.emplace_back(isa.substr(pos));
+          break;
+        }
+      tokens.emplace_back(isa.substr(pos, end - pos));
+      pos = end + 1;
+    }
   if (tokens.empty() or (tokens.size() == 1 and tokens[0].empty()))
     {
       std::cerr << "Error: Invalid ISA string: " << isaStr << '\n';
@@ -720,9 +728,28 @@ Isa::applyIsaString(std::string_view isaStr)
 	for (RVE subExt : { RVE::Zvkned, RVE::Zvknhb, RVE::Zvkb } )
 	  enable(subExt, true);
 
-      // Zve32f includes Zve32x.
-      if (ext == RVE::Zve32f)
+      // Zve64d includes Zve64f, Zve64f includes Zve64x and Zve32f, Zve64x and Zve32f include Zve32x.
+      if (ext == RVE::Zve64d)
+	enable(RVE::Zve64f, true);
+
+      if (ext == RVE::Zve64d or ext == RVE::Zve64f)
+	{
+	  enable(RVE::Zve64x, true);
+	  enable(RVE::Zve32f, true);
+	}
+
+      if (ext == RVE::Zve64d or ext == RVE::Zve64f or ext == RVE::Zve64x or ext == RVE::Zve32f)
 	enable(RVE::Zve32x, true);
+
+      // The computational Zvt extensions need Zvtbase (zvt.adoc L72), and Zvtbase requires Zve32x
+      // (L47, L56). Whisper has no separate Zve* subsets, so the vector unit V models them.
+      if (ext == RVE::Zvti8i32mm or ext == RVE::Zvtofp8fmm or ext == RVE::Zvtfp16fmm or
+	  ext == RVE::Zvtbf16fmm or ext == RVE::Zvtfmm or ext == RVE::Zvtdmm)
+	enable(RVE::Zvtbase, true);
+
+      if (ext == RVE::Zvtbase or ext == RVE::Zvti8i32mm or ext == RVE::Zvtofp8fmm or
+	  ext == RVE::Zvtfp16fmm or ext == RVE::Zvtbf16fmm or ext == RVE::Zvtfmm or ext == RVE::Zvtdmm)
+	enable(RVE::V, true);
 
       if (ext == RVE::Zabha)
 	enable(RVE::Zaamo, true);

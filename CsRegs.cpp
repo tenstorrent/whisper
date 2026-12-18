@@ -5123,9 +5123,13 @@ CsRegs<URV>::write(CsrNumber csrn, PrivilegeMode mode, URV value)
       value = legalizeMstatus(value);
       csr->write(value);  // Record write. Save previous value.
 
-      // Write cannot modify SD bit of status: poke it.
+      // Write cannot modify SD bit of status: poke it. SD summarizes the stored FS, XS, VS and
+      // MS fields, including read-only XS which is not part of the write mask.
       MstatusFields<URV> fields{csr->value()};
-      fields.bits_.SD = MstatusFields<URV>{value}.bits_.SD;
+      fields.bits_.SD = (fields.bits_.FS == unsigned(FpStatus::Dirty) or
+                         fields.bits_.XS == unsigned(FpStatus::Dirty) or
+                         fields.bits_.VS == unsigned(VecStatus::Dirty) or
+                         fields.bits_.MS == unsigned(VecStatus::Dirty)) ? 1 : 0;
       csr->poke(fields.value_);
       recordWrite(csrn);
       return true;
@@ -5541,6 +5545,17 @@ CsRegs<URV>::configCsr(CsrNumber csrNum, bool implemented, URV resetValue,
       mask &= legal;
       pokeMask &= legal;
       resetValue &= mask;
+    }
+
+  // SD is read-only and summarizes FS, XS, VS and MS: derive it from the configured reset value.
+  if (csrNum == CsrNumber::MSTATUS)
+    {
+      MstatusFields<URV> rf(resetValue);
+      rf.bits_.SD = (rf.bits_.FS == unsigned(FpStatus::Dirty) or
+                     rf.bits_.XS == unsigned(FpStatus::Dirty) or
+                     rf.bits_.VS == unsigned(VecStatus::Dirty) or
+                     rf.bits_.MS == unsigned(VecStatus::Dirty)) ? 1 : 0;
+      resetValue = rf.value_;
     }
 
   csr.setImplemented(implemented);
@@ -10123,6 +10138,18 @@ CsRegs<URV>::setDefaultMasks(const Isa& isa)
     mask = vsstatus.getWriteMask();
     mask = enabled ? (mask | msBits) : (mask & ~msBits);
     vsstatus.setWriteMask(mask);
+
+    // SSTATUS.MS shadows MSTATUS.MS (zvt.adoc: "shadowed in sstatus[30:29]").
+    auto& sstatusCsr = regs_.at(size_t(CN::SSTATUS));
+    mask = sstatusCsr.getReadMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setReadMask(mask);
+    mask = sstatusCsr.getWriteMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setWriteMask(mask);
+    mask = sstatusCsr.getPokeMask();
+    mask = zvtbase ? (mask | msBits) : (mask & ~msBits);
+    sstatusCsr.setPokeMask(mask);
 
     // MTYPE CSR implemented if Zvtbase.
     if (auto mtype = findCsr(CN::MTYPE))

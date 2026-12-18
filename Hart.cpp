@@ -528,7 +528,7 @@ Hart<URV>::getImplementedCsrs(std::vector<CsrNumber>& vec) const
 
 template <typename URV>
 bool
-Hart<URV>::checkPmpCsrs() const
+Hart<URV>::checkPmpCsrs()
 {
   using std::cerr;
 
@@ -565,8 +565,10 @@ Hart<URV>::checkPmpCsrs() const
               // Odd numbered PMPCFG CSRs do not exist in RV64.
               if (csRegs_.isImplemented(num))
                 {
-                  cerr << "Error: Odd numbered PMPCFG" << ix << " CSR should not be implemented in RV64.\n";
-                  return false;
+                  cerr << "Warning: Odd numbered PMPCFG" << ix << " CSR does not exist in RV64 -- ignored.\n";
+                  auto csr = csRegs_.findCsr(num);
+                  if (csr)
+                    csr->setImplemented(false);
                 }
               continue;
             }
@@ -1096,6 +1098,7 @@ Hart<URV>::reset(bool resetMemoryMappedRegs)
   // Update cached shadow stack control flags from envcfg CSRs
   updateShadowStackEnable();
 
+  virtMem_.clearNapotSeen();
   updateAddressTranslation();
 
   updateMemoryProtection();
@@ -1265,11 +1268,13 @@ Hart<URV>::resetVector()
   updateCachedMtype();
 
   // Allocate the matrix tile state if not already configured. Default TE to its
-  // maximum allowed value: VLEN/4.
+  // maximum allowed value: VLEN/4, but at most 8192 because the tm field of MTYPE
+  // is 14 bits wide.
   if (isRvzvtbase() and zvtState_.te() == 0)
     {
       unsigned vlen = vecRegs_.bytesPerRegister() * 8;
-      zvtState_.config(std::max(vlen / 4, 4u));
+      unsigned te = std::min(vlen / 4, 8192u);
+      zvtState_.config(std::max(te, 4u));
     }
 
   // If vector present, set VS to initial in MSTATUS if linux/newlib emulation. This
@@ -2177,7 +2182,31 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
   // with a different PBMT).
   auto pbmt1 = VirtMem::Pbmt::None, pbmt2 = VirtMem::Pbmt::None;
 
-  auto checkPa = [this, pm, ldSize, misal, amo, isLr, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
+  // Check the alignment of a misaligned access whose part (at pa) has the given PMA. Return
+  // an exception cause or NONE if the misaligned access is allowed.
+  auto checkMisal = [ldSize, misal, amo, isLr] (uint64_t pa, const Pma& pma) -> EC {
+    if (not misal)
+      return EC::NONE;
+    bool ok = (amo or isLr) ? false : pma.isMisalignedOk();
+    if (amo)
+      {
+        if (auto mag = pma.misalAtomicGranule(); mag)
+          {
+            auto mask = ~uint64_t(mag - 1);
+            ok = (pa & mask) == ((pa + ldSize - 1) & mask);
+          }
+      }
+    if (not ok)
+      return pma.misalOnMisal()? EC::LOAD_ADDR_MISAL : EC::LOAD_ACC_FAULT;
+    return EC::NONE;
+  };
+
+  // With in_sequence_misaligned, the misalignment verdict of an atomic is deferred until
+  // both parts are translated and checked: the access fault for a misaligned atomic is for
+  // an access that could otherwise complete, so a page fault on the second page wins.
+  bool deferMisal = inSeqnMisaligned_ and misal and (amo or isLr);
+
+  auto checkPa = [this, pm, &checkMisal, &deferMisal, ldSize, misal, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
     ldStFaultAddr_ = va;
 
     // A misaligned access is checked as a lower part that does not cross the alignment
@@ -2213,20 +2242,11 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       if (not exemptedDebugModeDataAcc(pa))
         return EC::LOAD_ACC_FAULT;
 
-    if (misal)
-      {
-        bool ok = (amo or isLr) ? false : pma.isMisalignedOk();
-        if (amo)
-          {
-            if (auto mag = pma.misalAtomicGranule(); mag)
-              {
-                auto mask = ~uint64_t(mag - 1);
-                ok = (pa & mask) == ((pa + ldSize - 1) & mask);
-              }
-          }
-        if (not ok)
-          return pma.misalOnMisal()? EC::LOAD_ADDR_MISAL : EC::LOAD_ACC_FAULT;
-      }
+    // In-sequence mode: the misalignment verdict of an atomic is not a property of one part:
+    // it is made after both parts are translated (see checkMisal and deferMisal).
+    if (not deferMisal)
+      if (auto cause = checkMisal(pa, pma); cause != EC::NONE)
+        return cause;
 
     // In case memory size is less that what the PMA/PMP declares as accessible.
     if (pa > memory_.size() - size)
@@ -2290,6 +2310,16 @@ Hart<URV>::determineLoadException(uint64_t& addr1, uint64_t& addr2, uint64_t& ga
       if (inSeqnMisaligned_)
         if (auto cause = checkPa(va2, addr2, ldStPma2_, false); cause != EC::NONE)
           return cause;
+
+      if (deferMisal)
+        {
+          ldStFaultAddr_ = va1;
+          if (auto cause = checkMisal(addr1, ldStPma1_); cause != EC::NONE)
+            return cause;
+          ldStFaultAddr_ = va2;
+          if (auto cause = checkMisal(addr2, ldStPma2_); cause != EC::NONE)
+            return cause;
+        }
 
       if (not inSeqnMisaligned_)
         {
@@ -3301,21 +3331,30 @@ Hart<URV>::execSw(const DecodedInst* di)
 
 template <typename URV>
 bool
-Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
+Hart<URV>::readInstLow(uint64_t va, uint64_t& pa, uint16_t& low)
 {
-  inst = 0;
+  low = 0;
   pa = va;
-  bool translate = isRvs() and not mPriv();
-
-  if (translate)
+  if (isRvs() and not mPriv())
     if (virtMem_.transAddrNoUpdate(va, privilegeMode(), virtMode(), false, false, true, pa) != ExceptionCause::NONE)
       return false;
 
   if (not pmaMgr_.accessPma(pa).isExec())
     return false;
 
+  return memory_.readInst(pa, low);
+}
+
+
+template <typename URV>
+bool
+Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
+{
+  inst = 0;
+  bool translate = isRvs() and not mPriv();
+
   uint16_t low = 0;  // Low 2 bytes of instruction.
-  if (not memory_.readInst(pa, low))
+  if (not readInstLow(va, pa, low))
     return false;
 
   inst = low;
@@ -3341,6 +3380,19 @@ Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
     }
 
   return false;
+}
+
+
+template <typename URV>
+unsigned
+Hart<URV>::instSizeForTrigger(uint64_t va)
+{
+  // The first halfword gives the size, whether or not the second half can be read.
+  uint64_t pa = 0;
+  uint16_t low = 0;
+  if (readInstLow(va, pa, low))
+    return instructionSize(low);
+  return unreadableInstTrigSize_;
 }
 
 
@@ -3867,6 +3919,13 @@ Hart<URV>::createTrapInst(const DecodedInst* di, bool interrupt, unsigned causeC
     return 0;
 
   if (clearTinstOnLrSc_ and (di->isLr() or di->isSc()))
+    return 0;
+
+  // Hardware that cannot report the aq/rl bits writes zero for every explicit-access trap
+  // of an AMO (Zaamo, Zacas incl. amocas, Zabha). Implicit-access guest-page faults were
+  // handled above: they must use the pseudoinstruction. Zalasr (load-acquire/store-release)
+  // has no transformation and was already cleared above.
+  if (clearTinstOnAmo_ and di->isAmo())
     return 0;
 
   // Otherwise we write a transformed instruction.
@@ -5244,7 +5303,13 @@ Hart<URV>::postCsrUpdate(CsrNumber csr, URV val, URV lastVal)
     }
 
   if (csr == CN::SATP or csr == CN::VSATP or csr == CN::HGATP)
-    updateAddressTranslation();
+    {
+      // The NAPOT record (napotadfromalias) belongs to the translation context: a trap or
+      // xRET reconfigures translation without changing it and must not clear it.
+      if (val != lastVal)
+        virtMem_.clearNapotSeen();
+      updateAddressTranslation();
+    }
   else if (csr == CN::FCSR or csr == CN::FRM or csr == CN::FFLAGS)
     markFsDirty(); // Update FS field of MSTATUS if FCSR is written
 
@@ -5726,6 +5791,34 @@ Hart<URV>::defineCsr(std::string name, CsrNumber num, bool implemented, URV rese
 
 template <typename URV>
 bool
+Hart<URV>::checkIsaConfig()
+{
+  // Za64rs: reservation sets are at most 64 bytes.
+  if (isa_.isEnabled(RvExtension::Za64rs) and lrResSize_ > 64)
+    {
+      std::cerr << "Error: Config file reservation_bytes (" << lrResSize_
+                << ") must not be larger than 64 with extension Za64rs\n";
+      return false;
+    }
+
+  // The hypervisor extension requires Sv32 on RV32 and at least Sv39 on RV64.
+  if (isa_.isEnabled(RvExtension::H))
+    {
+      auto mode = rv64_ ? VirtMem::Mode::Sv39 : VirtMem::Mode::Sv32;
+      if (not virtMem_.isModeSupported(mode))
+        {
+          std::cerr << "Error: Extension H requires address translation mode "
+                    << (rv64_ ? "sv39" : "sv32") << '\n';
+          return false;
+        }
+    }
+
+  return true;
+}
+
+
+template <typename URV>
+bool
 Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
 {
   if (not isa_.configIsa(isa))
@@ -5764,54 +5857,54 @@ Hart<URV>::configIsa(std::string_view isa, bool updateMisa)
         return false;
     }
 
-  // Za64rs: reservation sets are at most 64 bytes.
-  if (isa_.isEnabled(RvExtension::Za64rs) and lrResSize_ > 64)
-    {
-      std::cerr << "Error: Config file reservation_bytes (" << lrResSize_
-                << ") must not be larger than 64 with extension Za64rs\n";
-      return false;
-    }
-
-  // The hypervisor extension requires Sv32 on RV32 and at least Sv39 on RV64.
-  if (isa_.isEnabled(RvExtension::H))
-    {
-      auto mode = rv64_ ? VirtMem::Mode::Sv39 : VirtMem::Mode::Sv32;
-      if (not virtMem_.isModeSupported(mode))
-        {
-          std::cerr << "Error: Extension H requires address translation mode "
-                    << (rv64_ ? "sv39" : "sv32") << '\n';
-          return false;
-        }
-    }
+  // These checks depend on the config file. With csr_config_masks_override_default, this
+  // runs before the config file is applied, so they are done by HartConfig::configHarts.
+  if (not csrMasksOverride_ and not checkIsaConfig())
+    return false;
 
   // Change the default values of the poke (implemened bits) and write masks of the CSRs
   // based on the extensions in the isa string. This runs after the CSR configurations of the
   // user config file (e.g. whisper.json) are applied, and overrides them for these bits.
   csRegs_.setDefaultMasks(isa_);
 
+  // The Bare-only clearing of MSTATUS.SUM/MXR/TVM needs the configured address translation
+  // modes. If the config masks override the default masks, this is done by
+  // HartConfig::applyConfig (after the config is applied) so that the user masks can win.
+  if (not csrMasksOverride_)
+    clearBareOnlyMstatusBits([](CsrNumber, bool) { return false; });
+
+  return true;
+}  
+
+
+template <typename URV>
+void
+Hart<URV>::clearBareOnlyMstatusBits(const std::function<bool(CsrNumber, bool)>& userDefined)
+{
   // MSTATUS.SUM, MXR and TVM are read-only zero if SATP.MODE is read-only zero (only
   // Bare supported).
   using SM = SvMode;
   bool bareOnly = true;
   for (auto mode : { SM::Sv32, SM::Sv39, SM::Sv48, SM::Sv57, SM::Sv64 })
     bareOnly = bareOnly and not virtMem_.isModeSupported(mode);
-  if (bareOnly)
-    {
-      MstatusFields<URV> roz{0};
-      roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
-      for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
-        {
-          auto csr = csRegs_.findCsr(csrn);
-          if (csr)
-            {
-              csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
-              csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
-            }
-        }
-    }
+  if (not bareOnly)
+    return;
 
-  return true;
-}  
+  MstatusFields<URV> roz{0};
+  roz.bits_.SUM = roz.bits_.MXR = roz.bits_.TVM = 1;
+  for (auto csrn : { CsrNumber::MSTATUS, CsrNumber::SSTATUS })
+    {
+      auto csr = csRegs_.findCsr(csrn);
+      if (not csr)
+        continue;
+
+      // A mask defined in the user configuration file takes precedence.
+      if (not userDefined(csrn, false /*poke*/))
+        csr->setWriteMask(csr->getWriteMask() & ~roz.value_);
+      if (not userDefined(csrn, true /*poke*/))
+        csr->setPokeMask(csr->getPokeMask() & ~roz.value_);
+    }
+}
 
 
 template <typename URV>
@@ -6580,8 +6673,7 @@ Hart<URV>::fetchInstWithTrigger(URV addr, uint64_t& physAddr, uint32_t& inst, FI
   bool hasTrig = hasActiveInstTrigger();
   if (hasTrig)
     {
-      uint32_t peek = 0;  // To get the instruction size before the fetch.
-      unsigned size = readInst(addr, peek) ? instructionSize(peek) : 4;
+      unsigned size = instSizeForTrigger(addr);  // Size before the fetch.
       if (instAddrTriggerHit(addr, size, TriggerTiming::Before) and breakpOrEnterDebugTripped())
         {
           if (mcycleEnabled())
@@ -7743,6 +7835,27 @@ Hart<URV>::setPerfApi(std::shared_ptr<TT_PERF::PerfApi<URV>> perfApi)
 }
 
 
+/// Set bit to the position, in the MIP-ordered deferred-interrupts mask, of the deferral
+/// bit that corresponds to the VS interrupt with the given interrupt identity (the IID
+/// reported by VSTOPI). Return false if there is no such bit: the IID has no MIP bit or it
+/// does not fit in a mask of width bits. VS interrupts are reported with the IID of the
+/// corresponding S interrupt (SSI 1, STI 5, SEI 9) but live one bit higher in MIP (VSSI 2,
+/// VSTI 6, VSEI 10), see AIA 6.3.3. Interrupts 13 and above (hvien/hvip) are their own bit.
+static bool
+vsIidDeferralBit(unsigned iid, unsigned width, unsigned& bit)
+{
+  using IC = InterruptCause;
+  if (iid == unsigned(IC::S_SOFTWARE) or iid == unsigned(IC::S_TIMER) or
+      iid == unsigned(IC::S_EXTERNAL))
+    bit = iid + 1;
+  else if (iid >= 13)
+    bit = iid;
+  else
+    return false;
+  return bit < width;
+}
+
+
 template <typename URV>
 bool
 Hart<URV>::isInterruptPossible(URV mip, URV sip, [[maybe_unused]] URV vsip,
@@ -7838,7 +7951,9 @@ Hart<URV>::isInterruptPossible(URV mip, URV sip, [[maybe_unused]] URV vsip,
           if (vstopi)
             {
               unsigned iid = vstopi >> 16;  // Interrupt id.
-              if (deferredInterrupts_ & (URV(1) << (iid+1))) // Deferred interrupts are on MIP where VS interrupts are r-shifted by 1.
+              unsigned deferBit = 0;
+              if (vsIidDeferralBit(iid, 8*sizeof(URV), deferBit) and
+                  ((deferredInterrupts_ >> deferBit) & 1))
                 return false;
               cause = static_cast<InterruptCause>(iid);
               return true;
@@ -7867,7 +7982,7 @@ Hart<URV>::isInterruptPossible(InterruptCause& cause, PrivilegeMode& nextMode, b
 
   mip &= ~deferredInterrupts_;  // Inhibited by test-bench.
   sip &= ~deferredInterrupts_;
-  vsip &= ~(deferredInterrupts_ >> 1);
+  vsip &= ~deferredInterrupts_;  // Both are in MIP bit order (VSSI is bit 2).
 
   if (not (mip & effectiveMie_) and
       not (sip & effectiveSie_) and
@@ -13905,7 +14020,7 @@ Hart<URV>::checkCsrAccess(const DecodedInst* di, CsrNumber csr, bool isWrite)
 
   if (not isVecLegal())
     if (csr == CN::VSTART or csr == CN::VXSAT or csr == CN::VXRM or csr == CN::VCSR
-	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB)
+	or csr == CN::VL or csr == CN::VTYPE or csr == CN::VLENB or csr == CN::MTYPE)
       {
         illegalInst(di);
         return false;
@@ -14237,7 +14352,7 @@ Hart<URV>::isCsrWriteable(CsrNumber csr, PrivilegeMode privMode, bool virtMode) 
   if (not isVecLegal())
     if (csr == CsrNumber::VSTART or csr == CsrNumber::VXSAT or csr == CsrNumber::VXRM or
 	csr == CsrNumber::VCSR or csr == CsrNumber::VL or csr == CsrNumber::VTYPE or
-	csr == CsrNumber::VLENB)
+	csr == CsrNumber::VLENB or csr == CsrNumber::MTYPE)
       return false;
 
   if ((csr == CsrNumber::STIMECMP or csr == CsrNumber::STIMECMPH) and virtMode)
@@ -14864,7 +14979,31 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
   // with a different PBMT).
   auto pbmt1 = VirtMem::Pbmt::None, pbmt2 = VirtMem::Pbmt::None;
 
-  auto checkPa = [this, pm, stSize, misal, amo, isSc, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
+    // Check the alignment of a misaligned access whose part (at pa) has the given PMA. Return
+  // an exception cause or NONE if the misaligned access is allowed.
+  auto checkMisal = [stSize, misal, amo, isSc] (uint64_t pa, const Pma& pma) -> EC {
+    if (not misal)
+      return EC::NONE;
+    bool ok = (amo or isSc) ? false : pma.isMisalignedOk();
+    if (amo)
+      {
+        if (auto mag = pma.misalAtomicGranule(); mag)
+          {
+            auto mask = ~uint64_t(mag - 1);
+            ok = (pa & mask) == ((pa + stSize - 1) & mask);
+          }
+      }
+    if (not ok)
+      return pma.misalOnMisal()? EC::STORE_ADDR_MISAL : EC::STORE_ACC_FAULT;
+    return EC::NONE;
+  };
+
+  // With in_sequence_misaligned, the misalignment verdict of an atomic is deferred until
+  // both parts are translated and checked: the access fault for a misaligned atomic is for
+  // an access that could otherwise complete, so a page fault on the second page wins.
+  bool deferMisal = inSeqnMisaligned_ and misal and (amo or isSc);
+
+  auto checkPa = [this, pm, &checkMisal, &deferMisal, stSize, misal, va1, va2, &inMag, &pbmt1, &pbmt2] (uint64_t va, uint64_t& pa, Pma& pma, bool lower) -> EC {
     ldStFaultAddr_ = va;
 
     // A misaligned access is checked as a lower part that does not cross the alignment
@@ -14898,20 +15037,11 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       if (not exemptedDebugModeDataAcc(pa))
         return EC::STORE_ACC_FAULT;
 
-    if (misal)
-      {
-        bool ok = (amo or isSc) ? false : pma.isMisalignedOk();
-        if (amo)
-          {
-            if (auto mag = pma.misalAtomicGranule(); mag)
-              {
-                auto mask = ~uint64_t(mag - 1);
-                ok = (pa & mask) == ((pa + stSize - 1) & mask);
-              }
-          }
-        if (not ok)
-          return pma.misalOnMisal()? EC::STORE_ADDR_MISAL : EC::STORE_ACC_FAULT;
-      }
+    // In-sequence mode: the misalignment verdict of an atomic is not a property of one part:
+    // it is made after both parts are translated (see checkMisal and deferMisal).
+    if (not deferMisal)
+      if (auto cause = checkMisal(pa, pma); cause != EC::NONE)
+        return cause;
 
     // In case memory size is less that what the PMA/PMP declares as accessible.
     if (pa > memory_.size() - size)
@@ -14975,6 +15105,16 @@ Hart<URV>::determineStoreException(uint64_t& addr1, uint64_t& addr2,
       if (inSeqnMisaligned_)
         if (auto cause = checkPa(va2, addr2, ldStPma2_, false); cause != EC::NONE)
           return cause;
+
+      if (deferMisal)
+        {
+          ldStFaultAddr_ = va1;
+          if (auto cause = checkMisal(addr1, ldStPma1_); cause != EC::NONE)
+            return cause;
+          ldStFaultAddr_ = va2;
+          if (auto cause = checkMisal(addr2, ldStPma2_); cause != EC::NONE)
+            return cause;
+        }
 
       if (not inSeqnMisaligned_)
         {

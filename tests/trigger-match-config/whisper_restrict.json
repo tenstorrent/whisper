@@ -1,0 +1,20 @@
+{
+  "isa": "rv64imacsu_zicsr_sdtrig",
+  "memmap": {
+    "size": "0x100000000", "page_size": 4096,
+    "pma": [
+      { "low": "0x80000000", "high": "0x80010fff",
+        "attribs": [ "read", "write", "exec", "idempotent" ] },
+      { "low": "0x80011000", "high": "0x800fffff",
+        "attribs": [ "read", "write", "idempotent" ] }
+    ]
+  },
+  "trigger_types": [ "none", "disabled", "mcontrol6" ],
+  "trigger_supported_matches": [ 0, 1, 2, 3, 4, 5 ],
+  "trigger_unreadable_inst_size": 2,
+  "triggers": [
+    { "reset": [ "0xf000000000000000", 0, 0, "0x01008040" ],
+      "mask": [ "0xf800000001c0f7dc", "0xffffffffffffffff", 0, 0 ],
+      "poke_mask": [ "0xf800000001c0f7dc", "0xffffffffffffffff", 0, 0 ] }
+  ]
+}

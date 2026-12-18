@@ -136,7 +136,8 @@ namespace WdRiscv
       setMode(mode);
       setAsid(asid);
       setRootPage(rootPageNum);
-      flushPteCache();   // Root/translation changed.
+      dropPteCache();   // Root/translation changed. The NAPOT record is kept: it is
+                        // cleared when SATP/VSATP/HGATP change (Hart::postCsrUpdate).
     }
 
     /// Configure the first stage of 2-stage translation. This is typically called at
@@ -838,11 +839,18 @@ namespace WdRiscv
         }
     }
 
-    /// Drop all cached PTEs (sfence/satp/PMP/PMA changes).
-    void flushPteCache()
+    /// Drop all cached PTEs without touching the NAPOT record.
+    void dropPteCache()
     {
       for (auto& e : pteCache_)
         e.addr = ~uint64_t(0);
+      clearNapotSeen();
+    }
+
+    /// Drop all cached PTEs and the NAPOT record (sfence/PMP/PMA changes).
+    void flushPteCache()
+    {
+      dropPteCache();
       clearNapotSeen();
     }
 
@@ -1165,9 +1173,11 @@ namespace WdRiscv
     /// Svnapot allows a hart to use a translation cached from any PTE of a NAPOT
     /// range it has read, so an access may complete without setting A/D in the PTE
     /// selected by the address. If flag is true, the walk does not set A/D in a NAPOT
-    /// leaf PTE when this hart read another PTE of the range with them set since the
-    /// last translation fence; an A/D update made by the implementation must then be
-    /// supplied externally (e.g. by a memory poke).
+    /// leaf PTE, nor does it take a page fault on a PTE with A/D clear when A/D are not
+    /// hardware updated (Svade), if this hart read another PTE of the range with the
+    /// same PPN and permissions and A/D set since the last translation fence; an A/D
+    /// update made by the implementation must then be supplied externally (e.g. by a
+    /// memory poke).
     void setNapotAdFromAlias(bool flag)
     {
       napotAdFromAlias_ = flag;

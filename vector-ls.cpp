@@ -172,9 +172,6 @@ Hart<URV>::vectorLoad(const DecodedInst* di, ElementWidth eew, bool faultFirst)
 
 #ifndef FAST_SLOPPY
       bool hyper = false, amo = false, lr = false;
-      cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, hyper, amo,
-                                     lr, ix);
-
       if (hasTrig)
         {
           uint64_t pmva = applyPointerMask(addr, isLd);
@@ -188,6 +185,11 @@ Hart<URV>::vectorLoad(const DecodedInst* di, ElementWidth eew, bool faultFirst)
               return false;
             }
         }
+
+      // ld/st-address triggers have priority over access exceptions: when one ends the
+      // instruction above, the element is not translated (a page walk updates A/D).
+      cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, hyper, amo,
+                                     lr, ix);
 #else
       if (faultFirst)
 	cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
@@ -388,8 +390,9 @@ Hart<URV>::vectorStore(const DecodedInst* di, ElementWidth eew)
       uint64_t pa1 = addr, pa2 = addr; // Physical addresses or faulting virtual addresses.
       uint64_t gpa1 = addr, gpa2 = addr;
 
-      auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                           false /*amo*/, false /*sc*/, ix);
+      // ld/st-address and data triggers have priority over access exceptions: do not
+      // translate (a store page walk updates A/D) for an element whose trigger trips.
+      auto cause = ExceptionCause::NONE;
 
       if (hasTrig)
         {
@@ -397,6 +400,10 @@ Hart<URV>::vectorStore(const DecodedInst* di, ElementWidth eew)
           ldStAddrTriggerHit(pmva, elemSize, timing, isLd);
           ldStDataTriggerHit(elem, sizeof(elem), timing, isLd);
         }
+
+      if (not breakpOrEnterDebugTripped())
+        cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                        false /*amo*/, false /*sc*/, ix);
 
       if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	{
@@ -627,9 +634,6 @@ Hart<URV>::vectorLoadWholeReg(const DecodedInst* di, ElementWidth eew)
 
 #ifndef FAST_SLOPPY
       uint64_t gpa2 = addr;
-      cause = determineLoadException(pa1, pa2, gpa1, gpa2, sizeof(ELEM_TYPE),
-                                     false /*hyper*/, false /*amo*/, false /*lr*/, ix);
-
       if (hasTrig)
 	{
           uint64_t pmva = applyPointerMask(addr, isLd);
@@ -643,6 +647,11 @@ Hart<URV>::vectorLoadWholeReg(const DecodedInst* di, ElementWidth eew)
               break;
             }
         }
+
+      // ld/st-address triggers have priority over access exceptions: when one ends the
+      // instruction above, the element is not translated (a page walk updates A/D).
+      cause = determineLoadException(pa1, pa2, gpa1, gpa2, sizeof(ELEM_TYPE),
+                                     false /*hyper*/, false /*amo*/, false /*lr*/, ix);
 #endif
 
       if (cause == ExceptionCause::NONE)
@@ -813,8 +822,9 @@ Hart<URV>::vectorStoreWholeReg(const DecodedInst* di)
 
       uint64_t pa1 = addr, pa2 = addr; // Physical addresses or faulting virtual addresses.
       uint64_t gpa1 = addr, gpa2 = addr;
-      auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemBytes, false /*hyper*/,
-                                           false /*amo*/, false /*sc*/, ix);
+      // ld/st-address and data triggers have priority over access exceptions: do not
+      // translate (a store page walk updates A/D) for an element whose trigger trips.
+      auto cause = ExceptionCause::NONE;
 
       if (hasTrig)
         {
@@ -822,6 +832,10 @@ Hart<URV>::vectorStoreWholeReg(const DecodedInst* di)
           ldStAddrTriggerHit(pmva, elemBytes, timing, isLd);
           ldStDataTriggerHit(val, sizeof(val), timing, isLd);
         }
+
+      if (not breakpOrEnterDebugTripped())
+        cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemBytes, false /*hyper*/,
+                                        false /*amo*/, false /*sc*/, ix);
 
       if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	{
@@ -1019,9 +1033,6 @@ Hart<URV>::vectorLoadStrided(const DecodedInst* di, ElementWidth eew)
 
 #ifndef FAST_SLOPPY
       uint64_t gpa2 = addr;
-      cause = determineLoadException(pa1, pa2, gpa1, gpa2, sizeof(elem), false /*hyper*/,
-                                     false /*amo*/, false /*lr*/, ix);
-
       if (hasTrig)
 	{
           uint64_t pmva = applyPointerMask(addr, isLd);
@@ -1035,6 +1046,11 @@ Hart<URV>::vectorLoadStrided(const DecodedInst* di, ElementWidth eew)
               return false;
             }
 	}
+
+      // ld/st-address triggers have priority over access exceptions: when one ends the
+      // instruction above, the element is not translated (a page walk updates A/D).
+      cause = determineLoadException(pa1, pa2, gpa1, gpa2, sizeof(elem), false /*hyper*/,
+                                     false /*amo*/, false /*lr*/, ix);
 #endif
 
       if (cause == ExceptionCause::NONE)
@@ -1195,8 +1211,9 @@ Hart<URV>::vectorStoreStrided(const DecodedInst* di, ElementWidth eew)
       uint64_t pa1 = addr, pa2 = addr; // Physical addresses or faulting virtual addresses.
       uint64_t gpa1 = addr, gpa2 = addr;
 
-      auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                           false /*amo*/, false /*sc*/, ix);
+      // ld/st-address and data triggers have priority over access exceptions: do not
+      // translate (a store page walk updates A/D) for an element whose trigger trips.
+      auto cause = ExceptionCause::NONE;
 
       if (hasTrig)
         {
@@ -1204,6 +1221,10 @@ Hart<URV>::vectorStoreStrided(const DecodedInst* di, ElementWidth eew)
           ldStAddrTriggerHit(pmva, elemSize, timing, isLd);
           ldStDataTriggerHit(val, sizeof(val), timing, isLd);
         }
+
+      if (not breakpOrEnterDebugTripped())
+        cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                        false /*amo*/, false /*sc*/, ix);
 
       if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	{
@@ -1379,9 +1400,6 @@ Hart<URV>::vectorLoadIndexed(const DecodedInst* di, ElementWidth offsetEew)
 
 #ifndef FAST_SLOPPY
       uint64_t gpa2 = vaddr;
-      cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                     false /*amo*/, false /*lr*/, ix);
-
       if (hasTrig)
         {
           uint64_t pmva = applyPointerMask(vaddr, isLd);
@@ -1395,6 +1413,11 @@ Hart<URV>::vectorLoadIndexed(const DecodedInst* di, ElementWidth offsetEew)
               return false;
             }
         }
+
+      // ld/st-address triggers have priority over access exceptions: when one ends the
+      // instruction above, the element is not translated (a page walk updates A/D).
+      cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                     false /*amo*/, false /*lr*/, ix);
 #endif
 
       if (cause == ExceptionCause::NONE)
@@ -1672,8 +1695,15 @@ Hart<URV>::vectorStoreIndexed(const DecodedInst* di, ElementWidth offsetEew)
       uint64_t pa1 = vaddr, pa2 = vaddr; // Physical addresses or faulting virtual addresses.
       uint64_t gpa1 = vaddr, gpa2 = vaddr;
 
-      auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                           false /*amo*/, false /*sc*/, ix);
+      // ld/st-address and data triggers have priority over access exceptions: do not
+      // translate (a store page walk updates A/D) for an element whose trigger trips.
+      // The translation is done after the trigger check of the element size below.
+      auto cause = ExceptionCause::NONE;
+      auto translate = [&]() {
+        if (not breakpOrEnterDebugTripped())
+          cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                          false /*amo*/, false /*sc*/, ix);
+      };
 
       if (elemSize == 1)
 	{
@@ -1687,6 +1717,7 @@ Hart<URV>::vectorStoreIndexed(const DecodedInst* di, ElementWidth offsetEew)
               ldStDataTriggerHit(x, sizeof(x), timing, isLd);
             }
 
+	  translate();
 	  if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	    if (not writeForStore(vaddr, pa1, pa2, x))
 	      assert(0 && "Error: Assertion failed");
@@ -1704,6 +1735,7 @@ Hart<URV>::vectorStoreIndexed(const DecodedInst* di, ElementWidth offsetEew)
               ldStDataTriggerHit(x, sizeof(x), timing, isLd);
             }
 
+	  translate();
 	  if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	    if (not writeForStore(vaddr, pa1, pa2, x))
 	      assert(0 && "Error: Assertion failed");
@@ -1721,6 +1753,7 @@ Hart<URV>::vectorStoreIndexed(const DecodedInst* di, ElementWidth offsetEew)
               ldStDataTriggerHit(x, sizeof(x), timing, isLd);
             }
 
+	  translate();
 	  if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	    if (not writeForStore(vaddr, pa1, pa2, x))
 	      assert(0 && "Error: Assertion failed");
@@ -1738,6 +1771,7 @@ Hart<URV>::vectorStoreIndexed(const DecodedInst* di, ElementWidth offsetEew)
               ldStDataTriggerHit(x, sizeof(x), timing, isLd);
             }
 
+	  translate();
 	  if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
 	    if (not writeForStore(vaddr, pa1, pa2, x))
 	      assert(0 && "Error: Assertion failed");
@@ -2033,9 +2067,6 @@ Hart<URV>::vectorLoadSeg(const DecodedInst* di, ElementWidth eew,
 #ifndef FAST_SLOPPY
 	  uint64_t gpa2 = faddr;
           bool moreFields = field + 1 < fieldCount;
-          cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                         false /*amo*/, false /*lr*/, ix, moreFields);
-
 	  if (hasTrig)
             {
               uint64_t pmva = applyPointerMask(faddr, isLd);
@@ -2052,6 +2083,11 @@ Hart<URV>::vectorLoadSeg(const DecodedInst* di, ElementWidth eew,
                   return false;
                 }
             }
+
+          // ld/st-address triggers have priority over access exceptions: when one ends the
+          // instruction above, the element is not translated (a page walk updates A/D).
+          cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                         false /*amo*/, false /*lr*/, ix, moreFields);
 #endif
 
 	  if (cause == ExceptionCause::NONE)
@@ -2285,8 +2321,9 @@ Hart<URV>::vectorStoreSeg(const DecodedInst* di, ElementWidth eew,
 	  vecRegs_.read(dvg, ix, groupX8, val);
 
           bool moreFields = field + 1 < fieldCount;
-          auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                               false /*amo*/, false /*sc*/, ix, moreFields);
+          // ld/st-address and data triggers have priority over access exceptions: do not
+          // translate (a store page walk updates A/D) for an element whose trigger trips.
+          auto cause = ExceptionCause::NONE;
 
           if (hasTrig)
             {
@@ -2294,6 +2331,10 @@ Hart<URV>::vectorStoreSeg(const DecodedInst* di, ElementWidth eew,
               ldStAddrTriggerHit(pmva, elemSize, timing, isLd);
               ldStDataTriggerHit(val, sizeof(val), timing, isLd);
             }
+
+          if (not breakpOrEnterDebugTripped())
+            cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                            false /*amo*/, false /*sc*/, ix, moreFields);
 
           if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
             {
@@ -2671,9 +2712,6 @@ Hart<URV>::vectorLoadSegIndexed(const DecodedInst* di, ElementWidth offsetEew,
 #ifndef FAST_SLOPPY
           uint64_t gpa2 = faddr;
           bool moreFields = field + 1 < fieldCount;
-          cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                         false /*amo*/, false /*lr*/, ix, moreFields);
-
           if (hasTrig)
             {
               uint64_t pmva = applyPointerMask(faddr, isLd);
@@ -2690,6 +2728,11 @@ Hart<URV>::vectorLoadSegIndexed(const DecodedInst* di, ElementWidth offsetEew,
                   return false;
                 }
             }
+
+          // ld/st-address triggers have priority over access exceptions: when one ends the
+          // instruction above, the element is not translated (a page walk updates A/D).
+          cause = determineLoadException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                         false /*amo*/, false /*lr*/, ix, moreFields);
 #endif
 
           if (cause == ExceptionCause::NONE)
@@ -2890,8 +2933,9 @@ Hart<URV>::vectorStoreSegIndexed(const DecodedInst* di, ElementWidth offsetEew,
           vecRegs_.read(dvg, ix, groupX8, val);
 
           bool moreFields = field + 1 < fieldCount;
-          auto cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
-                                               false /*amo*/, false /*sc*/, ix, moreFields);
+          // ld/st-address and data triggers have priority over access exceptions: do not
+          // translate (a store page walk updates A/D) for an element whose trigger trips.
+          auto cause = ExceptionCause::NONE;
 
           if (hasTrig)
             {
@@ -2899,6 +2943,10 @@ Hart<URV>::vectorStoreSegIndexed(const DecodedInst* di, ElementWidth offsetEew,
               ldStAddrTriggerHit(pmva, elemSize, timing, isLd);
               ldStDataTriggerHit(val, sizeof(val), timing, isLd);
             }
+
+          if (not breakpOrEnterDebugTripped())
+            cause = determineStoreException(pa1, pa2, gpa1, gpa2, elemSize, false /*hyper*/,
+                                            false /*amo*/, false /*sc*/, ix, moreFields);
 
           if (cause == ExceptionCause::NONE and not breakpOrEnterDebugTripped())
             {

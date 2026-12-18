@@ -191,6 +191,10 @@ Session<URV>::configureSystem(const Args& args, const HartConfig& config)
   // ISA string.
   bool updateMisa = not config.hasCsrConfig("misa");
 
+  // With csr_config_masks_override_default, configIsa is called by HartConfig::configHarts
+  // (before the CSR section of the config file is applied).
+  bool isaDone = config.csrConfigMasksOverrideDefault();
+
   if (not openUserFiles(args))
     return false; 
 
@@ -203,9 +207,7 @@ Session<URV>::configureSystem(const Args& args, const HartConfig& config)
       hart.enableLinux(linux);
       hart.enableSemihosting(semihost);
 
-      /// If we want user defined CSR masks to over-ride CsRegs::setDefaultMasks,
-      /// The following should be in HartConfig::configHarts.
-      if (not isa.empty())
+      if (not isaDone and not isa.empty())
 	if (not hart.configIsa(isa, updateMisa))
 	  return false;
 

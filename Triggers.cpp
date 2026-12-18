@@ -1406,7 +1406,7 @@ Trigger<URV>::doMatch(URV item, Match match, unsigned bits) const
     return false;
   };
 
-  if (isReservedMatch(match))
+  if (not isSupportedMatch(match))
     return false;
   if (isNegatedMatch(match))
     return not helper(item, data2, negateNegatedMatch(match));
@@ -1418,6 +1418,9 @@ template <typename URV>
 bool
 Trigger<URV>::doMatchAllAddresses(URV addr, unsigned size, Match match, URV& hitAddr) const
 {
+  if (not isSupportedMatch(match))
+    return false;
+
   bool negated = isNegatedMatch(match);
   if (negated)
     match = negateNegatedMatch(match);
