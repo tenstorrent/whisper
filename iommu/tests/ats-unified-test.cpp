@@ -720,6 +720,65 @@ unsigned testAtsExecWithoutX() {
   return errors;
 }
 
+// An access fault on an implicit access of the page table walk (a PTE read) is reported for
+// the original access type. An ATS Translation Request with Execute Requested is walked as a
+// read, but its original access type is execute: the cause is 1 (instruction access fault),
+// not 5 (load access fault). Without Execute Requested the cause is 5 (RVSIP-2013).
+// Return error count.
+unsigned testAtsExecImplicitAccessFault() {
+  std::cout << "\n=== ATS Implicit Access Fault Cause ===\n";
+
+  unsigned errors = 0;
+  for (bool execReq : { true, false })
+    {
+      AtsTestHelper helper;
+      constexpr uint32_t devId = 0x123;
+      helper.setupDeviceContextWithBuilder(devId, true, false);
+      auto& iommu = helper.getIommu();
+      const auto& dc = helper.getDeviceContext(devId);
+
+      IommuRequest req = AtsTestHelper::createAtsRequest(devId, 0x1000);
+      req.atsExec = execReq;
+      Iommu::AtsResponse resp;
+      unsigned cause = 0;
+      iommu.atsTranslate(req, resp, cause);
+      if (not resp.successful() or not resp.readPerm)
+        {
+          check("Initial ATS translation", false);
+          ++errors;
+          continue;
+        }
+
+      // PMP entry 0 denies all access to the root first-stage page table, entry 1 allows
+      // all other memory (device context, ...): the first PTE read of the walk faults.
+      uint64_t root = Iosatp(dc.fsc_).bits_.ppn_ << 12;
+      constexpr uint64_t pmpcfgAddr = 0x3000, pmpaddrAddr = 0x3100;
+      bool defined = iommu.definePmpRegs(pmpcfgAddr, 2, pmpaddrAddr, 16);
+      defined = defined and iommu.write(pmpaddrAddr, 8, (root >> 2) | 0x1ff);
+      defined = defined and iommu.write(pmpaddrAddr + 8, 8, ~uint64_t(0) >> 10);
+      defined = defined and iommu.write(pmpcfgAddr, 8, 0x1f18);
+      check("PMP configuration", defined);
+      if (not defined)
+        {
+          ++errors;
+          continue;
+        }
+
+      iommu.atsTranslate(req, resp, cause);
+      unsigned expected = execReq ? 1 : 5;
+      bool ok = not resp.successful() and cause == expected;
+      check(execReq ? "Execute Requested, PTE read access fault: cause 1"
+                    : "No Execute Requested, PTE read access fault: cause 5", ok);
+      if (not ok)
+        {
+          std::cout << "[DEBUG] status=" << unsigned(resp.status) << " cause=" << cause
+                    << " expected cause " << expected << '\n';
+          ++errors;
+        }
+    }
+  return errors;
+}
+
 int main(int, char**) {
   std::cout << "=== IOMMU ATS Unified Tests (Refactored with TableBuilder) ===\n";
 
@@ -733,6 +792,7 @@ int main(int, char**) {
     errors += testAtsSpaPmpDenied();
     errors += testAtsT2gpaPmpOnSpa();
     errors += testAtsExecWithoutX();
+    errors += testAtsExecImplicitAccessFault();
 
     std::cout << "\n=== All ATS tests completed: " << errors << " failure(s) ===\n";
     return errors == 0 ? 0 : 1;

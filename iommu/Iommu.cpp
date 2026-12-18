@@ -1833,6 +1833,19 @@ combineStageAttribs(const Iommu::PteAttribs& s1, const Iommu::PteAttribs& s2, bo
   return out;
 }
 
+/// An ATS Translation Request with Execute Requested is walked as a read, so a leaf
+/// without X is not a fault, but its original access type is execute. An access fault
+/// on an implicit access of the walk (PTE read, first or G stage) is reported for the
+/// original access type (Privileged spec, address translation process), so a load access
+/// fault from such a walk becomes an instruction access fault (RVSIP-2013).
+static unsigned
+atsExecAccessFaultCause(const IommuRequest& req, unsigned cause)
+{
+  if (req.isAts() and req.isExec() and cause == unsigned(ExceptionCause::LOAD_ACC_FAULT))
+    return unsigned(ExceptionCause::INST_ACC_FAULT);
+  return cause;
+}
+
 
 bool
 Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& dtf,
@@ -2089,7 +2102,10 @@ Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& 
                             attribs ? &s1Attribs : nullptr);
   getStage1Pbmts(pbmtInfo, ok, cause);
   if (not ok)
-    return false;
+    {
+      cause = atsExecAccessFaultCause(req, cause);
+      return false;
+    }
 
   // Count S/VS-stage page table walk event after successful first-stage translation
   // Extract context for event filtering (GSCID/GSCV for IDT=1 mode)
@@ -2171,6 +2187,7 @@ Iommu::translate_(const IommuRequest& req, uint64_t& pa, unsigned& cause, bool& 
                           walkExec, gpa, dc.gade(), dc.sxl(), pa, cause, false /* isPdtAccess */,
                           attribs ? &s2Attribs : nullptr))
     {
+      cause = atsExecAccessFaultCause(req, cause);
       // Remove the explicit stage1 GPA entry. A Bare first stage adds none.
       if (pbmtInfo and not s1Bare and not pbmtInfo->empty())
         pbmtInfo->pop_back();
