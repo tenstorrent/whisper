@@ -3331,21 +3331,30 @@ Hart<URV>::execSw(const DecodedInst* di)
 
 template <typename URV>
 bool
-Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
+Hart<URV>::readInstLow(uint64_t va, uint64_t& pa, uint16_t& low)
 {
-  inst = 0;
+  low = 0;
   pa = va;
-  bool translate = isRvs() and not mPriv();
-
-  if (translate)
+  if (isRvs() and not mPriv())
     if (virtMem_.transAddrNoUpdate(va, privilegeMode(), virtMode(), false, false, true, pa) != ExceptionCause::NONE)
       return false;
 
   if (not pmaMgr_.accessPma(pa).isExec())
     return false;
 
+  return memory_.readInst(pa, low);
+}
+
+
+template <typename URV>
+bool
+Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
+{
+  inst = 0;
+  bool translate = isRvs() and not mPriv();
+
   uint16_t low = 0;  // Low 2 bytes of instruction.
-  if (not memory_.readInst(pa, low))
+  if (not readInstLow(va, pa, low))
     return false;
 
   inst = low;
@@ -3371,6 +3380,19 @@ Hart<URV>::readInst(uint64_t va, uint64_t& pa, uint32_t& inst)
     }
 
   return false;
+}
+
+
+template <typename URV>
+unsigned
+Hart<URV>::instSizeForTrigger(uint64_t va)
+{
+  // The first halfword gives the size, whether or not the second half can be read.
+  uint64_t pa = 0;
+  uint16_t low = 0;
+  if (readInstLow(va, pa, low))
+    return instructionSize(low);
+  return unreadableInstTrigSize_;
 }
 
 
@@ -6651,8 +6673,7 @@ Hart<URV>::fetchInstWithTrigger(URV addr, uint64_t& physAddr, uint32_t& inst, FI
   bool hasTrig = hasActiveInstTrigger();
   if (hasTrig)
     {
-      uint32_t peek = 0;  // To get the instruction size before the fetch.
-      unsigned size = readInst(addr, peek) ? instructionSize(peek) : 4;
+      unsigned size = instSizeForTrigger(addr);  // Size before the fetch.
       if (instAddrTriggerHit(addr, size, TriggerTiming::Before) and breakpOrEnterDebugTripped())
         {
           if (mcycleEnabled())
