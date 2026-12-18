@@ -892,8 +892,10 @@ Mcm<URV>::setProducerTime(const Hart<URV>& hart, McmInstr& instr)
 	  if (kind != VecKind::Active) // If we preserve data reg, index reg is not used.
 	    continue;
 
-	  auto time = regTime.at(ixReg);
-	  auto producer = regProducer.at(ixReg);
+	  // ixReg is a vector register number: use the vector entries of the register
+	  // arrays, not the integer register with the same number.
+	  auto time = vecRegTime(hartIx, ixReg);
+	  auto producer = vecRegProducer(hartIx, ixReg);
 
 	  // We do not update addrProducer_ and addrTime_: those are for the scalar
 	  // address register.
