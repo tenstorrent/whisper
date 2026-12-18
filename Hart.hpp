@@ -3810,26 +3810,6 @@ namespace WdRiscv
     bool vuPriv() const
     { return privMode_ == PrivilegeMode::User and virtMode_; }
 
-    /// Return true if this hart is in machine (M) privilege.
-    bool mPriv() const
-    { return privMode_ == PrivilegeMode::Machine; }
-
-    /// Return true if this hart machine is in supervisor (S, same as HS) privilege.
-    bool sPriv() const
-    { return privMode_ == PrivilegeMode::Supervisor and not virtMode_; }
-
-    /// Return true if this hart is in user (U) privilege.
-    bool uPriv() const
-    { return privMode_ == PrivilegeMode::User and not virtMode_; }
-
-    /// Return true if the machine is in virtual supervisor (VS) privilege.
-    bool vsPriv() const
-    { return privMode_ == PrivilegeMode::Supervisor and virtMode_; }
-
-    /// Return true if the machine is in virtual user (VU) privilege.
-    bool vuPriv() const
-    { return privMode_ == PrivilegeMode::User and virtMode_; }
-
   protected:
 
     /// Return true if data access (ld/st) of the given physical address is being done in
