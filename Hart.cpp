@@ -1098,6 +1098,7 @@ Hart<URV>::reset(bool resetMemoryMappedRegs)
   // Update cached shadow stack control flags from envcfg CSRs
   updateShadowStackEnable();
 
+  virtMem_.clearNapotSeen();
   updateAddressTranslation();
 
   updateMemoryProtection();
@@ -5280,7 +5281,13 @@ Hart<URV>::postCsrUpdate(CsrNumber csr, URV val, URV lastVal)
     }
 
   if (csr == CN::SATP or csr == CN::VSATP or csr == CN::HGATP)
-    updateAddressTranslation();
+    {
+      // The NAPOT record (napotadfromalias) belongs to the translation context: a trap or
+      // xRET reconfigures translation without changing it and must not clear it.
+      if (val != lastVal)
+        virtMem_.clearNapotSeen();
+      updateAddressTranslation();
+    }
   else if (csr == CN::FCSR or csr == CN::FRM or csr == CN::FFLAGS)
     markFsDirty(); // Update FS field of MSTATUS if FCSR is written
 

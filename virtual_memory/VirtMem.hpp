@@ -136,7 +136,8 @@ namespace WdRiscv
       setMode(mode);
       setAsid(asid);
       setRootPage(rootPageNum);
-      flushPteCache();   // Root/translation changed.
+      dropPteCache();   // Root/translation changed. The NAPOT record is kept: it is
+                        // cleared when SATP/VSATP/HGATP change (Hart::postCsrUpdate).
     }
 
     /// Configure the first stage of 2-stage translation. This is typically called at
@@ -148,7 +149,6 @@ namespace WdRiscv
       setVsAsid(asid);
       setVsRootPage(rootPageNum);
       setVsSum(sum);
-      clearNapotSeen();
     }
 
     /// Configure the second stage of 2-stage translation. This is typically called at
@@ -159,7 +159,6 @@ namespace WdRiscv
       setStage2Mode(mode);
       setVmid(vmid);
       setStage2RootPage(rootPageNum);
-      clearNapotSeen();
     }
 
     /// Set number of TLB entries.
@@ -838,11 +837,17 @@ namespace WdRiscv
         }
     }
 
-    /// Drop all cached PTEs (sfence/satp/PMP/PMA changes).
-    void flushPteCache()
+    /// Drop all cached PTEs without touching the NAPOT record.
+    void dropPteCache()
     {
       for (auto& e : pteCache_)
         e.addr = ~uint64_t(0);
+    }
+
+    /// Drop all cached PTEs and the NAPOT record (sfence/PMP/PMA changes).
+    void flushPteCache()
+    {
+      dropPteCache();
       clearNapotSeen();
     }
 
