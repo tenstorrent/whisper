@@ -1140,7 +1140,14 @@ Hart<URV>::execVsmul_vv(const DecodedInst* di)
     case EW::Byte:   vsmul_vv<int8_t> (vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Half:   vsmul_vv<int16_t>(vd, vs1, vs2, group, start, elems, masked); break;
     case EW::Word:   vsmul_vv<int32_t>(vd, vs1, vs2, group, start, elems, masked); break;
-    case EW::Word2:  vsmul_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include vsmul at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vsmul_vv<int64_t>(vd, vs1, vs2, group, start, elems, masked);
+      break;
     default:         postVecFail(di); return;
     }
   postVecSuccess(di);
@@ -1221,7 +1228,14 @@ Hart<URV>::execVsmul_vx(const DecodedInst* di)
     case EW::Byte:   vsmul_vx<int8_t> (vd, vs1, e2,          group, start, elems, masked); break;
     case EW::Half:   vsmul_vx<int16_t>(vd, vs1, e2,          group, start, elems, masked); break;
     case EW::Word:   vsmul_vx<int32_t>(vd, vs1, e2,          group, start, elems, masked); break;
-    case EW::Word2:  vsmul_vx<int64_t>(vd, vs1, e2,          group, start, elems, masked); break;
+    case EW::Word2:
+      if (not isRvv())  // Zve64* does not include vsmul at EEW=64.
+        {
+          postVecFail(di);
+          return;
+        }
+      vsmul_vx<int64_t>(vd, vs1, e2,          group, start, elems, masked);
+      break;
     default:         postVecFail(di); return;
     }
   postVecSuccess(di);

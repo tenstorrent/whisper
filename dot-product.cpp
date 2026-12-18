@@ -1457,9 +1457,9 @@ Hart<URV>::execVfqwdota_vv(const DecodedInst* di)
   // v0's bit 0 rather than re-checking (and zeroing) per source index (spec L34, L186-198).
   if (not masked or vecRegs_.isActive(0, 0))
     {
-      // Temporary: Promote OFP8 format to BFloat16.
-      std::vector<uint16_t> aa(elems);
-      std::vector<uint16_t> bb(elems);
+      // OFP8 operands are passed to RVBNA in their native encoding.
+      std::vector<uint8_t> aa(elems);
+      std::vector<uint8_t> bb(elems);
 
       for (unsigned ix = start; ix < elems; ++ix)
         {
@@ -1469,15 +1469,15 @@ Hart<URV>::execVfqwdota_vv(const DecodedInst* di)
               vecRegs_.read(vs1, ix, sgx8, e1);
               vecRegs_.read(vs2, ix, sgx8, e2);
             }
-          aa.at(ix) = ofp8ToBfloat16(e1, vs1E4m3);
-          bb.at(ix) = ofp8ToBfloat16(e2, vs2E4m3);
+          aa.at(ix) = e1;
+          bb.at(ix) = e2;
         }
 
       std::vector<float> partResults(numParts);
       bool inv = false, ovf = false;
       for (unsigned p = 0; p < numParts; ++p)
         {
-          std::vector<uint16_t> pa(partSize), pb(partSize);
+          std::vector<uint8_t> pa(partSize), pb(partSize);
           for (unsigned i = 0; i < partSize; ++i)
             {
               unsigned member = dotProdPartitionMember(scheme, p, i, partSize);
@@ -1486,7 +1486,7 @@ Hart<URV>::execVfqwdota_vv(const DecodedInst* di)
             }
 
           bool partInv = false, partOvf = false;
-          uint32_t udp = bulkNormalizeDotProd<BFloat16, BFloat16, float>(pa, pb, partInv, partOvf);
+          uint32_t udp = bulkNormalizeDotProdOfp8(pa, pb, vs1E4m3, vs2E4m3, partInv, partOvf);
           partResults.at(p) = std::bit_cast<float>(udp);
           inv = inv or partInv;
           ovf = ovf or partOvf;
@@ -1605,10 +1605,10 @@ Hart<URV>::execVfqwbdota_vv(const DecodedInst* di)
   unsigned numParts = elems / partSize;
   auto scheme = vecRegs_.dotProdPartitionScheme(sew);
 
-  std::vector<uint16_t> aa(elems);
-  std::vector<uint16_t> bb(elems);
-  std::vector<uint16_t> pa(partSize);
-  std::vector<uint16_t> pb(partSize);
+  std::vector<uint8_t> aa(elems);
+  std::vector<uint8_t> bb(elems);
+  std::vector<uint8_t> pa(partSize);
+  std::vector<uint8_t> pb(partSize);
   std::vector<float> partResults(numParts);
 
   for (unsigned n = 0; n < 8; ++n)
@@ -1616,7 +1616,7 @@ Hart<URV>::execVfqwbdota_vv(const DecodedInst* di)
       float dest = 0;
       vecRegs_.read(vd, ci + n, dgx8, dest);
 
-      // Temporary: promote OFP8 format to BFloat16.
+      // OFP8 operands are passed to RVBNA in their native encoding.
       if (not masked or vecRegs_.isActive(0, ci + n))
         {
           for (unsigned k = 0; k < elems; ++k)
@@ -1627,8 +1627,8 @@ Hart<URV>::execVfqwbdota_vv(const DecodedInst* di)
                   vecRegs_.read(vs2 + n, k, vs2gx8, e1);
                   vecRegs_.read(vs1, k, vs1gx8, e2);
                 }
-              aa.at(k) = ofp8ToBfloat16(e1, vs2E4m3);
-              bb.at(k) = ofp8ToBfloat16(e2, vs1E4m3);
+              aa.at(k) = e1;
+              bb.at(k) = e2;
             }
 
           bool inv = false, ovf = false;
@@ -1642,7 +1642,7 @@ Hart<URV>::execVfqwbdota_vv(const DecodedInst* di)
                 }
 
               bool partInv = false, partOvf = false;
-              uint32_t udp = bulkNormalizeDotProd<BFloat16, BFloat16, float>(pa, pb, partInv, partOvf);
+              uint32_t udp = bulkNormalizeDotProdOfp8(pa, pb, vs2E4m3, vs1E4m3, partInv, partOvf);
               partResults.at(p) = std::bit_cast<float>(udp);
               inv = inv or partInv;
               ovf = ovf or partOvf;

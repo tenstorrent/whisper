@@ -79,7 +79,7 @@ Hart<URV>::execHfence_vvma(const DecodedInst* di)
       URV addr = intRegs_.read(di->op0());
       uint64_t vpn = virtMem_.pageNumber(addr);
       URV asid = intRegs_.read(di->op1()) & asidMask;
-      vsTlb.invalidateVirtualPageAsid(vpn, asid, wid);
+      vsTlb.invalidateVirtualPageAsidVmid(vpn, asid, vmid, wid);
       stage2Tlb.invalidateAsidVmid(asid, vmid, wid);
     }
 }

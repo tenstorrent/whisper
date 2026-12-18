@@ -13,6 +13,7 @@
 // limitations under the License.
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <charconv>
 #include <fstream>
 #include <iostream>
@@ -882,6 +883,56 @@ applySdtrigConfig(Hart<URV>& hart, const nlohmann::json& config)
         }
     }
 
+  tag = "trigger_supported_matches";
+  if (config.contains(tag))
+    {
+      std::vector<unsigned> matches;
+      const auto& items = config.at(tag);
+      if (not items.is_array())
+        {
+          if (hart0)
+            cerr << "Error: Invalid config file value for '" << tag
+                 << "': expecting an array of match values\n";
+          ++errors;
+        }
+      else
+        {
+          bool parsed = true;
+          for (const auto& item : items)
+            {
+              unsigned match = 0;
+              if (getJsonUnsigned(tag, item, match))
+                matches.push_back(match);
+              else
+                parsed = false;
+            }
+          if (not parsed)
+            ++errors;
+          else if (not hart.configTriggerSupportedMatches(matches))
+            {
+              if (hart0)
+                cerr << "Error: Invalid config file value for '" << tag << "': expecting "
+                     << "match values from 0-5, 8, 9, 12 and 13, including 0 and the "
+                     << "value each negated one negates (0 for 8, 1 for 9, 4 for 12, "
+                     << "5 for 13)\n";
+              ++errors;
+            }
+        }
+    }
+  tag = "trigger_unreadable_inst_size";
+  if (config.contains(tag))
+    {
+      unsigned size = 0;
+      if (not getJsonUnsigned(tag, config.at(tag), size))
+        errors++;
+      else if (not hart.configTriggerUnreadableInstSize(size))
+        {
+          if (hart0)
+            cerr << "Error: Invalid config file value for '" << tag << "': " << size
+                 << " -- expecting 2 or 4\n";
+          errors++;
+        }
+    }
   tag = "trigger_clear_unsupported_action";
   if (config.contains(tag))
     {
@@ -1223,7 +1274,7 @@ applyVectorConfig(Hart<URV>& hart, const nlohmann::json& config)
     {
       if (not getJsonUnsigned(tag, vconf.at(tag), bytesPerVec))
         errors++;
-      else if (bytesPerVec == 0 or bytesPerVec > 4096)
+      else if (bytesPerVec == 0 or bytesPerVec > 8192)
         {
           cerr << "Error: Invalid config file bytes_per_vec number: "
                << bytesPerVec << '\n';
@@ -1751,12 +1802,14 @@ applyMatrixConfig(Hart<URV>& hart, const nlohmann::json& config)
         errors++;
       else
         {
-          // TE must be a power of 2, at least 4, and at most VLEN/4.
+          // TE must be a power of 2, at least 4, and at most VLEN/4 and at most 8192
+          // (the tm field of MTYPE is 14 bits wide).
           unsigned vlen = hart.vecRegs().bytesPerRegister() * 8;
-          if (te < 4 or not std::has_single_bit(te) or te > vlen / 4)
+          unsigned maxTe = std::min(vlen / 4, 8192u);
+          if (te < 4 or not std::has_single_bit(te) or te > maxTe)
             {
               cerr << "Error: Config file matrix.tile_elements (" << te << ") must be a "
-                   << "power of 2 between 4 and VLEN/4 (" << vlen / 4 << ")\n";
+                   << "power of 2 between 4 and min(VLEN/4, 8192) (" << maxTe << ")\n";
               errors++;
             }
           else
@@ -3210,6 +3263,15 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
         hart.enableClearTinstOnLrSc(flag);
     }
 
+  tag = "clear_tinst_on_amo";
+  if (config_ -> contains(tag))
+    {
+      if (not getJsonBoolean(tag, config_ -> at(tag), flag))
+        errors++;
+      else
+        hart.enableClearTinstOnAmo(flag);
+    }
+
   tag = "align_cbo_address";
   if (config_ -> contains(tag))
     {
@@ -3709,6 +3771,33 @@ HartConfig::applyConfig(Hart<URV>& hart, bool userMode, bool verbose,
       hart.setMapIllegalPrivilegeToLowest(flag);
     }
 
+  // Needs the configured address translation modes. With csr_config_masks_override_default,
+  // mask values defined by the user configuration file take precedence. Otherwise, this is
+  // done by Hart::configIsa.
+  if (not csrConfigMasksOverrideDefault())
+    return errors == 0;
+
+  auto userDefined = [this](CsrNumber csrn, bool poke) {
+    if (not config_->contains("csr"))
+      return false;
+    const auto& csrs = config_->at("csr");
+    if (not csrs.is_object())
+      return false;
+    // SSTATUS is a restricted view of MSTATUS: a user mask of MSTATUS also applies to it.
+    std::string_view tag = poke? "poke_mask" : "mask";
+
+    // NOLINTNEXTLINE(readability-use-anyofallof)
+    for (std::string_view name : { "mstatus", "sstatus" })
+      {
+        if (csrn == CsrNumber::MSTATUS and name == "sstatus")
+          continue;
+        if (csrs.contains(name) and csrs.at(name).is_object() and csrs.at(name).contains(tag))
+          return true;
+      }
+    return false;
+  };
+  hart.clearBareOnlyMstatusBits(userDefined);
+
   return errors == 0;
 }
 
@@ -4066,24 +4155,30 @@ HartConfig::configHarts(System<URV>& system, bool userMode, bool verbose,
 {
   userMode = userMode or this->userModeEnabled();
 
-#if 0
   // If the MISA CSR is not configured by the user, then auto configure it to match the
   // ISA string.
   bool updateMisa = not hasCsrConfig("misa");
-#endif
+
+  // If true, the ISA is configured before the CSR section of the config file is applied so
+  // that the masks of the config file override the default masks. Otherwise, the ISA is
+  // configured after (in Session::configureSystem) and the default masks win.
+  bool masksOverride = csrConfigMasksOverrideDefault();
 
   // Apply JSON configuration to each hart.
   for (unsigned i = 0; i < system.hartCount(); ++i)
     {
       Hart<URV>& hart = *system.ithHart(i);
 
-#if 0
-      if (not isa.empty())
+      hart.setCsrConfigMasksOverrideDefault(masksOverride);
+      if (masksOverride and not isa.empty())
 	if (not hart.configIsa(isa, updateMisa))
 	  return false;
-#endif
 
       if (not applyConfig(hart, userMode, verbose, isa))
+	return false;
+
+      // The ISA checks that depend on the config file were skipped by configIsa.
+      if (masksOverride and not isa.empty() and not hart.checkIsaConfig())
 	return false;
 
       if (not applyClintConfig(system, hart))
@@ -4541,6 +4636,17 @@ HartConfig::getMisaReset(uint64_t& val) const
 
   val = resetVal;
   return true;
+}
+
+
+bool
+HartConfig::csrConfigMasksOverrideDefault() const
+{
+  std::string_view tag = "csr_config_masks_override_default";
+  bool flag = false;
+  if (config_ and config_->contains(tag))
+    getJsonBoolean(tag, config_->at(tag), flag);
+  return flag;
 }
 
 

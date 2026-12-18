@@ -1208,7 +1208,10 @@ Hart<URV>::execVclmul_vx(const DecodedInst* di)
   if (not checkVecOpsVsEmul(di, group, {vd, vs1}))
     return;
 
-  SRV e2 = SRV(intRegs_.read(rs2));
+  // Zvbc: the scalar operand of vclmul.vx/vclmulh.vx is zero-extended to SEW (64) when XLEN
+  // is 32, not sign-extended as for other vector-scalar instructions (riscv-crypto#344;
+  // riscv-isa-manual#3646). On RV64 the operand is the whole register.
+  uint64_t e2 = URV(intRegs_.read(rs2));
 
   using EW = ElementWidth;
   switch (sew)
@@ -1284,7 +1287,10 @@ Hart<URV>::execVclmulh_vx(const DecodedInst* di)
   if (not checkVecOpsVsEmul(di, group, {vd, vs1}))
     return;
 
-  SRV e2 = SRV(intRegs_.read(rs2));
+  // Zvbc: the scalar operand of vclmul.vx/vclmulh.vx is zero-extended to SEW (64) when XLEN
+  // is 32, not sign-extended as for other vector-scalar instructions (riscv-crypto#344;
+  // riscv-isa-manual#3646). On RV64 the operand is the whole register.
+  uint64_t e2 = URV(intRegs_.read(rs2));
 
   using EW = ElementWidth;
   switch (sew)

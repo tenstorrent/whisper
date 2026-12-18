@@ -82,11 +82,11 @@ VecRegs::config(unsigned bytesPerReg, unsigned minBytesPerElem,
 		std::unordered_map<GroupMultiplier, unsigned>* minSewPerLmul,
 		std::unordered_map<GroupMultiplier, unsigned>* maxSewPerLmul)
 {
-  if (bytesPerReg > 4096)
+  if (bytesPerReg > 8192)
     {
       std::cerr << "Warning: VecRegs::configure: bytes-per-register too large (" << bytesPerReg
-                << ") -- using 4096\n";
-      bytesPerReg = 4096;
+                << ") -- using 8192\n";
+      bytesPerReg = 8192;
     }
 
   if (bytesPerReg <= 4)

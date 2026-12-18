@@ -302,6 +302,10 @@
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "When true, writing a disabled trigger type to TDATA1 clears the register."
         },
+        "clear_tinst_on_amo": {
+            "$ref": "#/definitions/bool_or_bool_string",
+            "description": "When true, MTINST/HTINST are cleared on a trap of an AMO (Zaamo, Zacas including amocas, Zabha) instruction. Implicit-access guest-page faults still report the pseudoinstruction."
+        },
         "clear_tinst_on_cbo_flush": {
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "When true, MTINST/HTINST are cleared on a cbo.flush trap."
@@ -690,7 +694,7 @@
         },
         "mark_dirty_gstage_for_vs_nonleaf_pte": {
             "$ref": "#/definitions/bool_or_bool_string",
-            "description": "Speculatively set the dirty bit in G-stage PTEs on implicit accesses for VS-stage page table walks."
+            "description": "Speculatively set the dirty bit in G-stage PTEs on implicit accesses for VS-stage page table walks. Only done when the G-stage PTE has write permission and hardware A/D updating is enabled (menvcfg.ADUE=1)."
         },
         "max_mmode_perf_event": {
             "$ref": "#/definitions/int_or_hex_string",
@@ -969,6 +973,10 @@
         "no_ptes_in_io_regions": {
             "$ref": "#/definitions/bool_or_bool_string",
             "description": "Fault a page table walk that reads a PTE in an IO region"
+        },
+        "csr_config_masks_override_default": {
+            "$ref": "#/definitions/bool_or_bool_string",
+            "description": "When true, the CSR masks (mask, poke_mask) defined in the config file override the default masks derived from the ISA string. Default is false"
         },
         "no_ptes_in_nc_regions": {
             "$ref": "#/definitions/bool_or_bool_string",
@@ -1259,6 +1267,16 @@
                 "address",
                 "size"
             ]
+        },
+        "matrix": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "tile_elements": {
+                    "$ref": "#/definitions/pow_of_2_int_or_hex_string",
+                    "description": "Matrix tile elements per row (TE): a power of 2, at least 4 and at most min(VLEN/4, 8192) (HartConfig.cpp applyMatrixConfig)."
+                }
+            }
         },
         "vector": {
             "type": "object",

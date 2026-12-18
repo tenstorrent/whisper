@@ -209,6 +209,7 @@ Hart<URV>::execVunzip_v(const DecodedInst* di, unsigned offset)
   unsigned srcGroupx8 = 2*groupx8;
   unsigned srcGroup = srcGroupx8 <= 8 ? 1 : srcGroupx8 / 8;
   unsigned destGroup = groupx8 <= 8 ? 1 : groupx8 / 8;
+  vecRegs_.setIthOpEmul(1, srcGroup);  // Source EMUL is 2*LMUL.
   valid = (vs1 % srcGroup) == 0;
 
   // The destination vector register group may overlap the source vector register group if
@@ -327,6 +328,9 @@ Hart<URV>::execVpaire_vv(const DecodedInst* di)
       return;
     }
 
+  if (not checkVecOpsVsEmul(di, groupx8, {vd, vs1, vs2}))
+    return;
+
   unsigned start = csRegs_.peekVstart();
   unsigned elems = vecRegs_.elemMax();
   ElementWidth sew = vecRegs_.elemWidth();
@@ -419,6 +423,9 @@ Hart<URV>::execVpairo_vv(const DecodedInst* di)
       postVecFail(di);
       return;
     }
+
+  if (not checkVecOpsVsEmul(di, groupx8, {vd, vs1, vs2}))
+    return;
 
   unsigned start = csRegs_.peekVstart();
   unsigned elems = vecRegs_.elemMax();

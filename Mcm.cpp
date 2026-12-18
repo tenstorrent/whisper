@@ -892,8 +892,10 @@ Mcm<URV>::setProducerTime(const Hart<URV>& hart, McmInstr& instr)
 	  if (kind != VecKind::Active) // If we preserve data reg, index reg is not used.
 	    continue;
 
-	  auto time = regTime.at(ixReg);
-	  auto producer = regProducer.at(ixReg);
+	  // ixReg is a vector register number: use the vector entries of the register
+	  // arrays, not the integer register with the same number.
+	  auto time = vecRegTime(hartIx, ixReg);
+	  auto producer = vecRegProducer(hartIx, ixReg);
 
 	  // We do not update addrProducer_ and addrTime_: those are for the scalar
 	  // address register.
@@ -3466,17 +3468,25 @@ Mcm<URV>::forwardToRead(Hart<URV>& hart, const std::set<McmInstrIx>& stores, Mem
 	  if (not vecStoreToReadForward(store, readOp, mask))
 	    continue;
 	}
-      else if (not storeToReadForward(store, readOp, mask, store.physAddr_, store.storeData_,
-				      store.size_))
+      else
 	{
-	  if (store.physAddr_ == store.physAddr2_)
-	    continue;
-	  unsigned size1 = offsetToNextPage(store.physAddr_);
-	  unsigned size2 = store.size_ - size1;
-	  assert(size2 > 0 and size2 < 8);
-	  uint64_t data2 = store.storeData_ >> size1 * 8;
-	  if (not storeToReadForward(store, readOp, mask, store.physAddr2_, data2, size2))
-	    continue;
+	  // A page-crossing store writes two ranges: its first size1 bytes at physAddr_ and
+	  // the rest at physAddr2_. The second page need not follow the first in physical
+	  // memory, so forward from each range on its own: treating the store as one
+	  // contiguous range from physAddr_ would forward its upper bytes to a read of the
+	  // physical page after the first one.
+	  unsigned size1 = store.size_;
+	  if (store.physAddr_ != store.physAddr2_)
+	    size1 = std::min<unsigned>(store.size_, offsetToNextPage(store.physAddr_));
+	  storeToReadForward(store, readOp, mask, store.physAddr_, store.storeData_, size1);
+
+	  if (size1 < store.size_)
+	    {
+	      unsigned size2 = store.size_ - size1;
+	      assert(size2 > 0 and size2 < 8);
+	      uint64_t data2 = store.storeData_ >> size1 * 8;
+	      storeToReadForward(store, readOp, mask, store.physAddr2_, data2, size2);
+	    }
 	}
     }
 

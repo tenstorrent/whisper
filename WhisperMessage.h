@@ -34,7 +34,7 @@ enum WhisperSpecialResource { PrivMode, PrevPrivMode, FpFlags, IncrementalVec, T
                               DeferredInterrupts, Seipin, EffMemAttr, LastLdStAddress,
                               DeferredNmis, AmoInNc, AmoInIo, RsrvInNc, RsrvInIo,
                               ClearTinstLrSc, EnablePmamasks, CoherentIcache,
-                              NapotAdFromAlias };
+                              NapotAdFromAlias, ClearTinstAmo };
 
 
 /// Structure used to communicate with the whisper program using
