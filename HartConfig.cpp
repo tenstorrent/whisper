@@ -883,6 +883,56 @@ applySdtrigConfig(Hart<URV>& hart, const nlohmann::json& config)
         }
     }
 
+  tag = "trigger_supported_matches";
+  if (config.contains(tag))
+    {
+      std::vector<unsigned> matches;
+      const auto& items = config.at(tag);
+      if (not items.is_array())
+        {
+          if (hart0)
+            cerr << "Error: Invalid config file value for '" << tag
+                 << "': expecting an array of match values\n";
+          ++errors;
+        }
+      else
+        {
+          bool parsed = true;
+          for (const auto& item : items)
+            {
+              unsigned match = 0;
+              if (getJsonUnsigned(tag, item, match))
+                matches.push_back(match);
+              else
+                parsed = false;
+            }
+          if (not parsed)
+            ++errors;
+          else if (not hart.configTriggerSupportedMatches(matches))
+            {
+              if (hart0)
+                cerr << "Error: Invalid config file value for '" << tag << "': expecting "
+                     << "match values from 0-5, 8, 9, 12 and 13, including 0 and the "
+                     << "value each negated one negates (0 for 8, 1 for 9, 4 for 12, "
+                     << "5 for 13)\n";
+              ++errors;
+            }
+        }
+    }
+  tag = "trigger_unreadable_inst_size";
+  if (config.contains(tag))
+    {
+      unsigned size = 0;
+      if (not getJsonUnsigned(tag, config.at(tag), size))
+        errors++;
+      else if (not hart.configTriggerUnreadableInstSize(size))
+        {
+          if (hart0)
+            cerr << "Error: Invalid config file value for '" << tag << "': " << size
+                 << " -- expecting 2 or 4\n";
+          errors++;
+        }
+    }
   tag = "trigger_clear_unsupported_action";
   if (config.contains(tag))
     {

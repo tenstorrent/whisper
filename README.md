@@ -1287,6 +1287,29 @@ is enabled.
 ### trigger_on_all_instr_addr
 Similar to trigger_on_all_data_addr but for instruction addresses.
 
+### trigger_supported_matches
+The set of match values (match field of MCONTROL and MCONTROL6 in TDATA1) the triggers
+support. A TDATA1 write whose match value is outside this set stores 0 (equal) in the match
+field instead, as a write of a reserved value does. Since 0 is what every unsupported value
+becomes, the set must contain 0: a configuration without it is an error. A negated value
+(8, 9, 12 or 13) matches when the value it negates (0, 1, 4 or 5) does not, so the set must
+also contain that value: a configuration with a negated value but not its base is an error.
+A trigger whose match field holds a value outside the set anyway (from its reset value or a
+poke) matches nothing, as one holding a reserved value. Value is an array of integers from
+0-5, 8, 9, 12 and 13. Default is every value that is not reserved. Example, supporting only
+the matches that are not negated (a write of 8, 9, 12 or 13 stores 0):
+```
+     "trigger_supported_matches" : [ 0, 1, 2, 3, 4, 5 ]
+```
+
+### trigger_unreadable_inst_size
+Value is 2 or 4 (default is 4). The size, in bytes, an instruction address trigger takes
+an instruction to have when its first halfword cannot be read before the fetch (it does
+not translate, is not executable, or is outside memory). With all_inst_addr_trigger (or
+trigger_on_all_instr_addr) enabled, the trigger compares that many addresses starting at
+the pc. A first halfword that can be read gives the size, also when the second half of a
+32-bit instruction cannot be read.
+
 ### trigger_types
 Define the supported trigger types (type field in tdata1). Example:
 ```

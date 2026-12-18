@@ -411,7 +411,7 @@ namespace WdRiscv
       next.legalizeAction();
       if (next.isAddrData())
 	{
-          if (isReservedMatch(Match(next.mcontrol_.match_)))
+          if (not isSupportedMatch(Match(next.mcontrol_.match_)))
             next.mcontrol_.match_ = unsigned(Match::Equal);
           if (next.isMcontrol())
             next.mcontrol_.maskMax_ = napotMaskMax_;
@@ -835,6 +835,10 @@ namespace WdRiscv
     void configNapotMaskMax(unsigned maskMax)
     { napotMaskMax_ = maskMax; }
 
+    /// Config the supported match values: bit n set for match value n.
+    void configSupportedMatches(uint32_t mask)
+    { supportedMatches_ = mask; }
+
   protected:
 
     /// Return true if the given match type is negated: NotEqual, NotMasked, ...
@@ -847,6 +851,10 @@ namespace WdRiscv
     /// Return true if the given match type is reserved (6, 7, 10, 11, 14 or 15).
     static bool isReservedMatch(Match m)
     { return m > Match::MaskLowEqualHigh and not isNegatedMatch(m); }
+
+    /// Return true if the given match type is neither reserved nor configured out.
+    bool isSupportedMatch(Match m) const
+    { return not isReservedMatch(m) and ((supportedMatches_ >> unsigned(m)) & 1); }
 
     /// Return the non-negated match corresponding to the given negated match m. For
     /// example, if m is NotEqual, this method returns Equal.
@@ -1006,6 +1014,10 @@ namespace WdRiscv
     // the first address. By default all match types match all data addresses.
     uint32_t matchAllDataAddr_ = ~uint32_t(0);
     uint32_t matchAllInstrAddr_ = ~uint32_t(0); // Same as above but for instruction fetch.
+
+    // One bit for each match type (Match): set if a tdata1 write may select it. By
+    // default every match type that is not reserved.
+    uint32_t supportedMatches_ = ~uint32_t(0);
   };
 
 
@@ -1267,6 +1279,30 @@ namespace WdRiscv
         return false;
 
       for ( auto& trig : triggers_) trig.configNapotMaskMax(maskMax);
+      return true;
+    }
+
+    /// Restrict the match values (match field of mcontrol/mcontrol6) of all triggers to
+    /// the given ones. Return false, changing nothing, if one is reserved (6, 7, 10, 11,
+    /// 14, 15 or larger), if 0 (equal), which an unsupported value becomes, is missing, or
+    /// if a negated value (8, 9, 12, 13) is given without the value it negates (0, 1, 4,
+    /// 5), which matching it compares with.
+    bool configSupportedMatches(const std::vector<unsigned>& matches)
+    {
+      constexpr uint32_t notReserved = 0x333f;  // 0-5, 8, 9, 12 and 13.
+      uint32_t mask = 0;
+      for (auto m : matches)
+        {
+          if (m >= 16 or ((notReserved >> m) & 1) == 0)
+            return false;
+          mask |= uint32_t(1) << m;
+        }
+      if ((mask & 1) == 0)
+        return false;
+      constexpr uint32_t negated = 0x3300;  // 8, 9, 12 and 13.
+      if (((mask & negated) >> 8) & ~mask)
+        return false;
+      for (auto& trig : triggers_) trig.configSupportedMatches(mask);
       return true;
     }
 

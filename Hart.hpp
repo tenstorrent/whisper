@@ -475,6 +475,23 @@ namespace WdRiscv
     void configAddrTrigsReportEa(bool flag)
     { addrTrigsReportEa_ = flag; }
 
+    /// Set the size (2 or 4) an instruction address trigger takes an instruction to have
+    /// when its first halfword cannot be read (fault before the fetch). Return false,
+    /// changing nothing, for any other size.
+    bool configTriggerUnreadableInstSize(unsigned size)
+    {
+      if (size != 2 and size != 4)
+        return false;
+      unreadableInstTrigSize_ = size;
+      return true;
+    }
+
+    /// Restrict the match values (match field of mcontrol/mcontrol6) the triggers
+    /// support; a write of any other value stores 0 (equal). Return false, changing
+    /// nothing, if a value is reserved or 0 is missing.
+    bool configTriggerSupportedMatches(const std::vector<unsigned>& matches)
+    { return csRegs_.triggers_.configSupportedMatches(matches); }
+
     /// Configure machine mode performance counters returning true on
     /// success and false on failure. N consecutive counters starting
     /// at MHPMCOUNTER3/MHPMCOUNTER3H are made read/write. The
@@ -1487,6 +1504,16 @@ namespace WdRiscv
 
     /// Similar to above but does not expose physical address.
     bool readInst(uint64_t vaddr, uint32_t& instr);
+
+    /// Read the first halfword of the instruction at the given virtual address, setting
+    /// paddr to its physical address. Return false if it does not translate, is not
+    /// executable, or is out of bounds. Translation does not update A/D bits.
+    bool readInstLow(uint64_t vaddr, uint64_t& paddr, uint16_t& low);
+
+    /// Size in bytes of the instruction at the given virtual address, for comparing
+    /// instruction address triggers before the fetch: from its first halfword, or
+    /// unreadableInstTrigSize_ when that cannot be read.
+    unsigned instSizeForTrigger(uint64_t vaddr);
 
     /// Set instruction count limit: When running with tracing the run and the runUntil
     /// methods will stop if the retired instruction count (true count and not value of
@@ -8049,6 +8076,7 @@ namespace WdRiscv
 
     bool traceCacheOn_ = false;          // Generate a trace of cache line accesses when true.
     bool addrTrigsReportEa_ = false;
+    unsigned unreadableInstTrigSize_ = 4;  // See configTriggerUnreadableInstSize.
     bool bbl_ = false;                   // Temporary: Enable Babylon PMA spec.
 
     bool noPtesInIo_ = false;            // If true fault on translation process
