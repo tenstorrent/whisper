@@ -776,14 +776,11 @@ Hart<URV>::processExtensions(bool verbose)
   flag = isa_.isEnabled(RvExtension::Ssijt) and isa_.isEnabled(RvExtension::Ssehv);
   enableExtension(RvExtension::Ssehv,    flag);
 
-  if (isa_.isEnabled(RvExtension::Sstc))
-    {
-      // Sstc (stimecmp, supervisor timer interrupt) requires S-mode.
-      if (isRvs())
-        enableRvsstc(true);
-      else if (verbose and hartIx_ == 0)
-        std::cerr << "Warning: Extension Sstc requires S-mode which is not enabled\n";
-    }
+  // Sstc (stimecmp, supervisor timer interrupt) requires S-mode.
+  flag = isa_.isEnabled(RvExtension::Sstc);
+  if (flag and not isRvs() and verbose and hartIx_ == 0)
+    std::cerr << "Warning: Extension Sstc requires S-mode which is not enabled\n";
+  enableRvsstc(flag and isRvs());
   if (isa_.isEnabled(RvExtension::Svinval))
     enableSvinval(true);
   if (isa_.isEnabled(RvExtension::Svnapot))
