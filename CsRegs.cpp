@@ -6271,9 +6271,9 @@ CsRegs<URV>::defineSupervisorRegs()
   defineCsr("scause",     Csrn::SCAUSE,     !mand, !imp, 0, wam, wam);
   defineCsr("stval",      Csrn::STVAL,      !mand, !imp, 0, wam, wam);
 
-  // Bits of SIE appear hardwired to zreo unless delegated. By default only bit LOCFIE,
-  // SSIE, STIE, and SEIE are writeable when delegated.
-  mask = 0x2222;
+  // Bits of SIE appear hardwired to zero unless delegated. By default bits LCOFIE, SSIE,
+  // STIE, SEIE, MSIE, MTIE, and MEIE are writable when delegated.
+  mask = 0x2aaa;
   defineCsr("sie",        Csrn::SIE,        !mand, !imp, 0, mask, mask);
   auto sie = findCsr(Csrn::SIE);
   auto mie = findCsr(Csrn::MIE);
