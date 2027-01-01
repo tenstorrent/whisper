@@ -754,7 +754,19 @@ BFloat16 flipSign(BFloat16 x)
     float fa = fpConvertTo<float, false>(a);
     float fb = fpConvertTo<float, false>(b);
     float fc = fpConvertTo<float, false>(c);
+
+    // Round to odd, so that the rounding to BFloat16 below is the only one that matters.
+    auto origRounding = softfloat_roundingMode;
+    auto flags = softfloat_exceptionFlags;
+    softfloat_roundingMode = softfloat_round_odd;
     float fres = softToNative(f32_mulAdd(nativeToSoft(fa), nativeToSoft(fb), nativeToSoft(fc)));
+    softfloat_roundingMode = origRounding;
+    if (fres == 0)   // Exact zero: redo, its sign depends on the rounding mode.
+      fres = softToNative(f32_mulAdd(nativeToSoft(fa), nativeToSoft(fb), nativeToSoft(fc)));
+
+    // Underflow depends on the result after rounding to BFloat16.
+    if (not (flags & softfloat_flag_underflow))
+      softfloat_exceptionFlags &= ~softfloat_flag_underflow;
     BFloat16 res = fpConvertTo<BFloat16, true>(fres);
     return res;
   }
