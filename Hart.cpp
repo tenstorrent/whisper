@@ -910,6 +910,10 @@ Hart<URV>::updateMemoryProtection()
   pmpMgr_.reset();
   virtMem_.flushPteCache();  // PMP regions changed -> cached PTE access results stale.
 
+  // Without U-mode, simpleRunNoLimit may run cached instructions without a PMP check.
+  if (not isRvu())
+    invalidateDecodeCache();
+
   const unsigned count = 64;
 
   for (unsigned ix = 0; ix < count; ++ix)
@@ -5360,6 +5364,8 @@ Hart<URV>::postCsrUpdate(CsrNumber csr, URV val, URV lastVal)
       pmpMgr_.setMmLockdown(msf.bits_.MML);
       pmpMgr_.setMmWhitelist(msf.bits_.MMWP);
       pmpMgr_.setRuleLockBypass(msf.bits_.RLB);
+      if (not isRvu())
+        invalidateDecodeCache();  // See updateMemoryProtection.
     }
 
   if (csr == CN::STIMECMP)
